@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n         SET history_line = coalesce($2, history_line),\n             preferred_stats_period = coalesce($3, preferred_stats_period),\n             nb_elements = coalesce($4, nb_elements),\n             metric_used = coalesce($5, metric_used),\n             dark_mode = coalesce($6, dark_mode),\n             timezone = CASE WHEN $7 THEN $8 ELSE timezone END,\n             date_format = coalesce($9, date_format)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text",
+        "Int4",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3c2da8d1da523adababa59227b18b3d5d241b6ace10c7afeeb09ddcf1ca06135"
+}

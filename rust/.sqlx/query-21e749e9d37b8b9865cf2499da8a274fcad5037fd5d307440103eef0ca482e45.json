@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO private_data (jwt_private_key) VALUES ($1)\n         ON CONFLICT (id) DO UPDATE SET jwt_private_key = private_data.jwt_private_key\n         RETURNING jwt_private_key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "jwt_private_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "private_data",
+            "name": "jwt_private_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "21e749e9d37b8b9865cf2499da8a274fcad5037fd5d307440103eef0ca482e45"
+}

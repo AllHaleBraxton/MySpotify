@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH inserted AS (\n             INSERT INTO plays (user_id, track_id, album_id, primary_artist_id, artist_ids,\n                                duration_ms, played_at, blacklisted_by_artist)\n             SELECT user_id, track_id, album_id, primary_artist_id, artist_ids, duration_ms, played_at,\n                    EXISTS (\n                        SELECT 1 FROM user_blacklisted_artists banned\n                        WHERE banned.user_id = input.user_id\n                          AND banned.artist_id = input.primary_artist_id\n                    )\n             FROM jsonb_to_recordset($1) AS input (\n                 user_id uuid, track_id text, album_id text, primary_artist_id text,\n                 artist_ids text[], duration_ms integer, played_at timestamptz\n             )\n             ON CONFLICT (user_id, track_id, played_at) DO NOTHING\n             RETURNING user_id, played_at\n         ), first_plays AS (\n             UPDATE users SET first_listened_at = least(first_listened_at, first_play)\n             FROM (SELECT user_id, min(played_at) AS first_play FROM inserted GROUP BY user_id) firsts\n             WHERE users.id = firsts.user_id\n         )\n         SELECT count(*) AS \"count!\" FROM inserted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0517bdf7c8b5342c057949f09a79cfeef646fb762fe9bf8db01d3cde5e10903e"
+}

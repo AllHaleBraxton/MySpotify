@@ -1,0 +1,85 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH listened AS (\n             SELECT CASE $4 WHEN 'track' THEN track_id WHEN 'album' THEN album_id\n                            ELSE primary_artist_id END AS item_id,\n                    track_id, album_id, primary_artist_id, duration_ms, played_at, id\n             FROM plays\n             WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at > $2 AND played_at < $3\n         ), items AS (\n             SELECT item_id, count(*) AS count, sum(duration_ms) AS duration_ms,\n                    count(DISTINCT track_id) AS differents,\n                    (array_agg(track_id ORDER BY played_at, id))[1] AS track_id,\n                    (array_agg(album_id ORDER BY played_at, id))[1] AS album_id,\n                    (array_agg(primary_artist_id ORDER BY played_at, id))[1] AS artist_id,\n                    sum(count(*)) OVER ()::bigint AS total_count,\n                    sum(sum(duration_ms)) OVER ()::bigint AS total_duration_ms\n             FROM listened GROUP BY item_id\n         )\n         SELECT item_id AS \"item_id!\", count AS \"count!\", duration_ms AS \"duration_ms!\",\n                differents AS \"differents!\", track_id AS \"track_id!\", album_id AS \"album_id!\",\n                artist_id AS \"artist_id!\", total_count AS \"total_count!\",\n                total_duration_ms AS \"total_duration_ms!\"\n         FROM items\n         WHERE item_id IS NOT NULL AND album_id IS NOT NULL AND artist_id IS NOT NULL\n         ORDER BY CASE $5 WHEN 'duration' THEN duration_ms ELSE count END DESC, item_id\n         OFFSET $6 LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "duration_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "differents!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "track_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "album_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "artist_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "total_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "total_duration_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d1b77e1f9a40b5dc26f4ba3ee35352d8417c955d9984770f76ae3ae52def55d6"
+}

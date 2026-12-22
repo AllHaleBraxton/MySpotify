@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO artists (id, name, genres, images, external_urls, href, uri)\n         SELECT id, name, genres, images, external_urls, href, uri\n         FROM jsonb_to_recordset($1) AS input (\n             id text, name text, genres text[], images jsonb, external_urls jsonb, href text, uri text\n         )\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31d89e9447107d1e3baa6312ff2c5f419ecea1cf3d8bd83fa34909136d340fbe"
+}

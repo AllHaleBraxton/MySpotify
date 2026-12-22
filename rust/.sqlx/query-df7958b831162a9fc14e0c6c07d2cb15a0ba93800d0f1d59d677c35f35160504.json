@@ -1,0 +1,104 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT plays.id, track_id, plays.album_id, primary_artist_id, artist_ids,\n                plays.duration_ms, played_at\n         FROM plays JOIN tracks ON tracks.id = track_id\n         WHERE user_id = $1 AND NOT blacklisted_by_artist\n           AND played_at > coalesce($2::timestamptz, '-infinity') AND played_at < coalesce($3::timestamptz, 'infinity')\n         ORDER BY played_at DESC, plays.id DESC\n         OFFSET $4 LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "track_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "album_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "primary_artist_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "primary_artist_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "artist_ids",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "artist_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "duration_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "played_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "played_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "df7958b831162a9fc14e0c6c07d2cb15a0ba93800d0f1d59d677c35f35160504"
+}

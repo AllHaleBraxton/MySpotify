@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artist_id AS \"artist_id!\"\n           FROM (SELECT artist_id FROM album_artists UNION SELECT artist_id FROM track_artists) used\n           WHERE NOT EXISTS (SELECT 1 FROM artists WHERE id = artist_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artist_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ca238306341b77bed4e6f1c7fa6cf9c4135fa9246bbedc0d8972a1e9e94dfb59"
+}

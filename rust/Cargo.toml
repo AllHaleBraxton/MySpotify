@@ -1,0 +1,83 @@
+[workspace]
+resolver = "3"
+members = ["app", "shared"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+shared = { path = "shared" }
+
+# Compiled for both the server and the browser
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde", "std", "wasmbind"] }
+js-sys = "0.3.107"
+leptos = "0.8.23"
+leptos_meta = "0.8.7"
+leptos_router = "0.8.17"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+uuid = { version = "1.29.3", features = ["serde"] }
+validator = { version = "0.21.0", features = ["derive"] }
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3.107"
+
+# Browser only
+console_error_panic_hook = "0.1.7"
+
+# Server only: optional in `app`, enabled by its `ssr` feature
+axum = { version = "0.8.9", features = ["multipart"] }
+axum-extra = { version = "0.12.7", default-features = false, features = ["cookie", "typed-header"] }
+futures-util = "0.3.34"
+icu_calendar = "2"
+icu_datetime = "2.4.0"
+icu_locale_core = "2.4.0"
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
+leptos_axum = "0.8.10"
+mongodb = "3.11.0"
+prometheus = { version = "0.14.0", default-features = false }
+reqwest = { version = "0.13.5", default-features = false, features = ["form", "json", "query", "rustls"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["chrono", "json", "macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+subtle = "2.6.1"
+tokio = { version = "1.55.0", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.6.11", features = ["compression-br", "compression-gzip", "cors", "trace"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+unicode-normalization = "0.1.26"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[[workspace.metadata.leptos]]
+name = "your_spotify"
+bin-package = "app"
+lib-package = "app"
+output-name = "your_spotify"
+style-file = "app/style/main.css"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+assets-dir = "public"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+env = "DEV"
+bin-features = ["ssr"]
+bin-default-features = false
+lib-features = ["hydrate"]
+lib-default-features = false
+lib-profile-release = "wasm-release"

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plays\n         SET album_id = known.album_id, primary_artist_id = known.artist_ids[1],\n             artist_ids = known.artist_ids, duration_ms = known.duration_ms,\n             blacklisted_by_artist = EXISTS (\n                 SELECT 1 FROM user_blacklisted_artists banned\n                 WHERE banned.user_id = plays.user_id AND banned.artist_id = known.artist_ids[1]\n             )\n         FROM (\n             SELECT id, album_id, duration_ms, ARRAY(\n                 SELECT artist_id FROM track_artists WHERE track_id = tracks.id ORDER BY position\n             ) AS artist_ids\n             FROM tracks\n         ) known\n         WHERE plays.track_id = known.id\n           AND (plays.album_id IS NULL OR plays.primary_artist_id IS NULL)\n           AND cardinality(known.artist_ids) > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1d7043ea1144b0b73e2a30ed9afdf0344868ef00cbb60abaf4e9b694b6ae5cf7"
+}

@@ -1,0 +1,155 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, album_type, genres, images AS \"images: Json<Vec<Image>>\", copyrights,\n                  external_urls, href, uri, release_date, release_date_precision,\n                  ARRAY(\n                      SELECT artist_id FROM album_artists WHERE album_id = albums.id ORDER BY position\n                  ) AS \"artist_ids!\"\n           FROM albums WHERE id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "album_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "album_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "genres",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "genres"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "images: Json<Vec<Image>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "images"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "copyrights",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "copyrights"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "external_urls",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "external_urls"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "href",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "href"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "uri"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "release_date",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "release_date"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "release_date_precision",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "albums",
+            "name": "release_date_precision"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "artist_ids!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "25898c488ddd54d40b2a292ff6522d36b074063634854959cee01dbdaeef25bc"
+}

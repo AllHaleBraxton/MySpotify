@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plays SET blacklisted_by_artist = $3 WHERE user_id = $1 AND primary_artist_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e3e74af1516195aedcc0692bd6cf2adb67f3442914913c0b87783a265134fd9"
+}

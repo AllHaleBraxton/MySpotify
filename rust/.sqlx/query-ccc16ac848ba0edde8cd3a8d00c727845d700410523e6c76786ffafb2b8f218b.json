@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH counted AS (\n             SELECT extract(hour FROM played_at AT TIME ZONE $4)::integer AS hour,\n                    CASE $5 WHEN 'track' THEN track_id WHEN 'album' THEN album_id\n                            ELSE primary_artist_id END AS item_id,\n                    count(*) AS count\n             FROM plays\n             WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at > $2 AND played_at < $3\n             GROUP BY 1, 2\n         ), ranked AS (\n             SELECT *, sum(count) OVER (PARTITION BY hour)::bigint AS total,\n                    row_number() OVER (PARTITION BY hour ORDER BY count DESC, item_id) AS place\n             FROM counted\n         )\n         SELECT hour AS \"hour!\", item_id AS \"item_id!\", count AS \"count!\", total AS \"total!\"\n         FROM ranked WHERE place <= $6 AND item_id IS NOT NULL\n         ORDER BY hour, place",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hour!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ccc16ac848ba0edde8cd3a8d00c727845d700410523e6c76786ffafb2b8f218b"
+}

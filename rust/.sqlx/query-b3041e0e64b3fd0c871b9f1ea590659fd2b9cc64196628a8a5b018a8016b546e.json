@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users (\n                 username, admin, spotify_id, access_token, refresh_token, token_expires_at,\n                 last_polled_at, public_token, first_listened_at, history_line,\n                 preferred_stats_period, nb_elements, metric_used, dark_mode, timezone, date_format,\n                 created_at, mongo_imported_at\n               )\n               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now())\n               ON CONFLICT (spotify_id) DO UPDATE SET (\n                 public_token, history_line, preferred_stats_period, nb_elements, metric_used,\n                 dark_mode, timezone, date_format, mongo_imported_at\n               ) = (\n                 SELECT coalesce(users.public_token, excluded.public_token), excluded.history_line,\n                        excluded.preferred_stats_period, excluded.nb_elements, excluded.metric_used,\n                        excluded.dark_mode, excluded.timezone, excluded.date_format,\n                        excluded.mongo_imported_at\n                 WHERE users.mongo_imported_at IS NULL\n                 UNION ALL\n                 SELECT users.public_token, users.history_line, users.preferred_stats_period,\n                        users.nb_elements, users.metric_used, users.dark_mode, users.timezone,\n                        users.date_format, users.mongo_imported_at\n                 WHERE users.mongo_imported_at IS NOT NULL\n               )\n               RETURNING id, mongo_imported_at = now() AS \"first_import!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "first_import!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Timestamptz",
+        "Bool",
+        "Text",
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "b3041e0e64b3fd0c871b9f1ea590659fd2b9cc64196628a8a5b018a8016b546e"
+}

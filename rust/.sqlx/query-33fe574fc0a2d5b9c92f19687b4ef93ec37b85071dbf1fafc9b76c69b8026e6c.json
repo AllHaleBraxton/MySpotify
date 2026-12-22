@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gaps AS (\n             SELECT *, extract(epoch FROM played_at - lag(\n                        played_at + make_interval(secs => duration_ms / 1000.0)\n                    ) OVER in_order) * 1000 AS gap_ms\n             FROM plays\n             WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at > $2 AND played_at < $3\n             WINDOW in_order AS (ORDER BY played_at, id)\n         ), numbered AS (\n             SELECT *, count(*) FILTER (WHERE gap_ms IS NULL OR gap_ms > $4::float8)\n                    OVER (ORDER BY played_at, id) AS session\n             FROM gaps\n         ), longest AS (\n             SELECT session, max(played_at) - min(played_at) AS length\n             FROM numbered GROUP BY session ORDER BY length DESC, session LIMIT $5\n         )\n         SELECT session AS \"session!\",\n                (extract(epoch FROM length) * 1000)::bigint AS \"length_ms!\",\n                id, track_id, album_id, primary_artist_id, artist_ids, duration_ms, played_at,\n                gap_ms::bigint AS gap_ms\n         FROM longest JOIN numbered USING (session)\n         ORDER BY length DESC, session, played_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "length_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "track_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "track_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "album_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "album_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "primary_artist_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "primary_artist_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "artist_ids",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "artist_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "duration_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "played_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "plays",
+            "name": "played_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "gap_ms",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "33fe574fc0a2d5b9c92f19687b4ef93ec37b85071dbf1fafc9b76c69b8026e6c"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET access_token = NULL, refresh_token = NULL, token_expires_at = 'epoch'\n         WHERE id = $1 AND refresh_token = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a96518007ce1ccabbc3cbe72afc6929d6ef09ab96e8dfa57400fd63fba5d9f8f"
+}

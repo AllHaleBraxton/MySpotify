@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH bucketed AS (\n             SELECT time_bucket(played_at, $4, $5) AS bucket,\n                    CASE $6 WHEN 'track' THEN track_id WHEN 'album' THEN album_id\n                            ELSE primary_artist_id END AS item_id,\n                    CASE $7 WHEN 'duration' THEN duration_ms ELSE 1 END AS weight\n             FROM plays\n             WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at > $2 AND played_at < $3\n         ), counted AS (\n             SELECT bucket, item_id, sum(weight) AS count FROM bucketed\n             WHERE item_id IS NOT NULL GROUP BY bucket, item_id\n         ), ranked AS (\n             SELECT *, row_number() OVER (PARTITION BY bucket ORDER BY count DESC, item_id) AS place\n             FROM counted\n         )\n         SELECT bucket, item_id AS \"item_id!\", count AS \"count!\" FROM ranked\n         WHERE $8::bigint IS NULL OR place <= $8\n         ORDER BY bucket, place",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bucket",
+        "type_info": "Timestamp",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f1e64109ee5d05234271ce2a29d371b6c959441f37aaf01dae2b2a19dce9a49d"
+}

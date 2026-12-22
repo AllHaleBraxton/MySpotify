@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH item_plays AS (\n             SELECT plays.* FROM plays JOIN tracks ON tracks.id = track_id\n             WHERE user_id = $1\n               AND CASE $2 WHEN 'track' THEN track_id = $3 WHEN 'album' THEN plays.album_id = $3\n                           ELSE primary_artist_id = $3 END\n         )\n         SELECT id AS \"id!\", track_id AS \"track_id!\", album_id, primary_artist_id,\n                artist_ids AS \"artist_ids!\", duration_ms AS \"duration_ms!\", played_at AS \"played_at!\"\n         FROM (\n             (SELECT 0 AS place, * FROM item_plays ORDER BY played_at, id LIMIT 1)\n             UNION ALL\n             (SELECT 1 AS place, * FROM item_plays ORDER BY played_at DESC, id DESC LIMIT 1)\n         ) ends\n         ORDER BY place",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "track_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "album_id",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "primary_artist_id",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "artist_ids!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "duration_ms!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "played_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f7f72386f342f936a083b624c96e0a4274bc38f67e1b15f65b9d3c5649bb4fcc"
+}

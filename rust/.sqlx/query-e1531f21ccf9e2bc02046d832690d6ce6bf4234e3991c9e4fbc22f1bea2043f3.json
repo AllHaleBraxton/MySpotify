@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE import_jobs SET status = 'failure', updated_at = now() WHERE status = 'progress'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e1531f21ccf9e2bc02046d832690d6ce6bf4234e3991c9e4fbc22f1bea2043f3"
+}

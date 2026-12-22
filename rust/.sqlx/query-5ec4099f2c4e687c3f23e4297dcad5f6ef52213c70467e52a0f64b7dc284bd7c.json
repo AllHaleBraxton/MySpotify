@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\", count(DISTINCT track_id) AS \"differents!\"\n           FROM plays\n           WHERE user_id = $1\n             AND CASE $2 WHEN 'track' THEN track_id = $3 WHEN 'album' THEN album_id = $3\n                         ELSE primary_artist_id = $3 END",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "differents!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "5ec4099f2c4e687c3f23e4297dcad5f6ef52213c70467e52a0f64b7dc284bd7c"
+}

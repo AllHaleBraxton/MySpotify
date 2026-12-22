@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, genres, images AS \"images: Json<Vec<Image>>\", external_urls, href, uri\n           FROM artists WHERE id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "genres",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "genres"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "images: Json<Vec<Image>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "images"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "external_urls",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "external_urls"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "href",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "href"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artists",
+            "name": "uri"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a0c647b5dbc7f35f45a8f88b1c649f0ed6da8f11008e151a5b8ee924fda61f8d"
+}

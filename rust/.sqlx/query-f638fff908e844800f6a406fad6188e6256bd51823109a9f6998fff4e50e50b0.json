@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tracks WHERE NOT EXISTS (SELECT 1 FROM plays WHERE track_id = tracks.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f638fff908e844800f6a406fad6188e6256bd51823109a9f6998fff4e50e50b0"
+}

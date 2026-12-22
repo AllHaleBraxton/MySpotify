@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT id AS \"id!\" FROM unnest($1::text[]) AS wanted (id)\n           WHERE NOT EXISTS (SELECT 1 FROM albums WHERE albums.id = wanted.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4cbdce007c96485a6b17fa1c712b135e880576fefefecc45cb50cc6db613a296"
+}

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE global_preferences\n         SET allow_registrations = coalesce($1, allow_registrations),\n             allow_affinity = coalesce($2, allow_affinity)\n         RETURNING allow_registrations, allow_affinity",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allow_registrations",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "global_preferences",
+            "name": "allow_registrations"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "allow_affinity",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "global_preferences",
+            "name": "allow_affinity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e100428b9d676618636a42c92008932cc0d3798f72ab2dad905127afda041aba"
+}

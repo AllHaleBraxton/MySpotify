@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH input AS (\n             SELECT * FROM jsonb_to_recordset($1) AS input (\n                 id text, name text, album_type text, artist_ids text[], genres text[], images jsonb,\n                 copyrights jsonb, external_urls jsonb, href text, uri text, release_date text,\n                 release_date_precision text\n             )\n         ), inserted AS (\n             INSERT INTO albums (id, name, album_type, genres, images, copyrights, external_urls,\n                                 href, uri, release_date, release_date_precision)\n             SELECT id, name, album_type, genres, images, copyrights, external_urls,\n                    href, uri, release_date, release_date_precision\n             FROM input\n             ON CONFLICT DO NOTHING\n             RETURNING id\n         ), linked AS (\n             INSERT INTO album_artists (album_id, position, artist_id)\n             SELECT input.id, ordinality - 1, artist_id\n             FROM input\n             JOIN inserted ON inserted.id = input.id\n             CROSS JOIN unnest(artist_ids) WITH ORDINALITY AS artist (artist_id, ordinality)\n             ON CONFLICT DO NOTHING\n         )\n         SELECT count(*) AS \"count!\" FROM inserted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eba43373e525af9d73e13628780c0fc200233fbc5c3cc46c0fe35bcbb07de5d0"
+}

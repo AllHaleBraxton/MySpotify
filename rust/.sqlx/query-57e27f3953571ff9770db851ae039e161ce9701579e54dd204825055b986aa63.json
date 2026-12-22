@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT time_bucket(played_at, $4, $5) AS bucket, count(*) AS \"count!\",\n                  avg(substring(release_date FROM '^\\d{4}')::integer)::float8 AS \"year!\"\n           FROM plays JOIN albums ON albums.id = album_id\n           WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at > $2 AND played_at < $3\n             AND release_date ~ '^\\d{4}'\n           GROUP BY 1 ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bucket",
+        "type_info": "Timestamp",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "year!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "57e27f3953571ff9770db851ae039e161ce9701579e54dd204825055b986aa63"
+}

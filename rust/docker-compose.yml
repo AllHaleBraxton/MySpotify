@@ -1,0 +1,57 @@
+# Copy `.env.example` to `.env`, fill it in, then run `docker compose up -d --build`.
+# `MIGRATION.md` explains how to switch over from the original application.
+
+# Not `your_spotify`: the original's containers often use that project name.
+name: your-spotify-rust
+
+services:
+  app:
+    build: .
+    image: your-spotify-rust
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?set it in .env}
+      SPOTIFY_PUBLIC: ${SPOTIFY_PUBLIC:?set it in .env}
+      SPOTIFY_SECRET: ${SPOTIFY_SECRET:?set it in .env}
+      DATABASE_URL: postgres://your_spotify@db:5432/your_spotify
+      # Apart from the address, so that it may contain any character
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      IMPORT_DIR: /data/imports
+      TIMEZONE: ${TIMEZONE:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      COOKIE_VALIDITY_MS: ${COOKIE_VALIDITY_MS:-}
+      MAX_IMPORT_CACHE_SIZE: ${MAX_IMPORT_CACHE_SIZE:-}
+      CORS: ${CORS:-}
+      FRAME_ANCESTORS: ${FRAME_ANCESTORS:-}
+      PROMETHEUS_USERNAME: ${PROMETHEUS_USERNAME:-}
+      PROMETHEUS_PASSWORD: ${PROMETHEUS_PASSWORD:-}
+    volumes:
+      - imports:/data/imports
+
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: your_spotify
+      POSTGRES_DB: your_spotify
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    # Not published: only `app` can reach the database.
+    volumes:
+      # Since version 18 the volume belongs here and not in the `data` folder.
+      - db:/var/lib/postgresql
+    healthcheck:
+      # Over the network: while the image sets itself up, only its socket answers.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "your_spotify", "-d", "your_spotify"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  db:
+  imports:

@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH counted AS (\n             SELECT CASE $2 WHEN 'track' THEN track_id WHEN 'album' THEN album_id\n                            ELSE primary_artist_id END AS item_id,\n                    count(*) AS count\n             FROM plays WHERE user_id = $1 GROUP BY 1\n         ), ranked AS (\n             SELECT item_id, count, row_number() OVER (ORDER BY count DESC, item_id) - 1 AS index,\n                    count(*) OVER () AS items\n             FROM counted WHERE item_id IS NOT NULL\n         ), wanted AS (\n             SELECT max(index) FILTER (WHERE item_id = $3) AS index FROM ranked\n         )\n         SELECT item_id AS \"item_id!\", count AS \"count!\", items AS \"items!\", wanted.index\n         FROM ranked CROSS JOIN wanted\n         WHERE ranked.index >= greatest(coalesce(wanted.index, 0) - 1, 0)\n         ORDER BY ranked.index LIMIT 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "items!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "index",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2c1ec30dc58f2edc5080636b5f9e9c890b405286e92bd1a7ada1e691cb4331f5"
+}

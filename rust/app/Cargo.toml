@@ -1,0 +1,118 @@
+[package]
+name = "app"
+description = "Leptos + Axum server binary and WASM hydration library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "app"
+path = "src/main.rs"
+required-features = ["ssr"]
+
+[dependencies]
+chrono.workspace = true
+futures-util.workspace = true
+js-sys.workspace = true
+shared.workspace = true
+leptos.workspace = true
+leptos_meta.workspace = true
+leptos_router.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+validator.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+
+console_error_panic_hook = { workspace = true, optional = true }
+
+axum = { workspace = true, optional = true }
+axum-extra = { workspace = true, optional = true }
+icu_calendar = { workspace = true, optional = true }
+icu_datetime = { workspace = true, optional = true }
+icu_locale_core = { workspace = true, optional = true }
+jsonwebtoken = { workspace = true, optional = true }
+leptos_axum = { workspace = true, optional = true }
+mongodb = { workspace = true, optional = true }
+prometheus = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
+subtle = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+tower-http = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
+unicode-normalization = { workspace = true, optional = true }
+
+[dependencies.web-sys]
+workspace = true
+features = [
+    "CanvasRenderingContext2d",
+    "CssStyleDeclaration",
+    "Blob",
+    "Document",
+    "DomRect",
+    "Element",
+    "File",
+    "FileList",
+    "FormData",
+    "HtmlCanvasElement",
+    "HtmlDialogElement",
+    "HtmlDocument",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlTextAreaElement",
+    "IntersectionObserver",
+    "IntersectionObserverEntry",
+    "IntersectionObserverInit",
+    "Location",
+    "MediaQueryList",
+    "Navigator",
+    "NodeList",
+    "RequestInit",
+    "ResizeObserver",
+    "Response",
+    "Storage",
+    "TextMetrics",
+    "Url",
+    "UrlSearchParams",
+    "Window",
+]
+
+[features]
+hydrate = ["leptos/hydrate", "dep:console_error_panic_hook"]
+ssr = [
+    "leptos/ssr",
+    "leptos_meta/ssr",
+    "leptos_router/ssr",
+    "uuid/v4",
+    "dep:axum",
+    "dep:axum-extra",
+    "dep:icu_calendar",
+    "dep:icu_datetime",
+    "dep:icu_locale_core",
+    "dep:jsonwebtoken",
+    "dep:leptos_axum",
+    "dep:mongodb",
+    "dep:prometheus",
+    "dep:reqwest",
+    "dep:sqlx",
+    "dep:subtle",
+    "dep:tokio",
+    "dep:tower-http",
+    "dep:tracing",
+    "dep:tracing-subscriber",
+    "dep:unicode-normalization",
+]
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

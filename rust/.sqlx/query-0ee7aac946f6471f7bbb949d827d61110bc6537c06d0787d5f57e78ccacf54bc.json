@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH listeners AS (\n             SELECT DISTINCT user_id FROM unnest($1::uuid[]) AS wanted (user_id)\n         ), counts AS (\n             SELECT user_id,\n                    CASE $2 WHEN 'track' THEN track_id WHEN 'album' THEN album_id\n                            ELSE primary_artist_id END AS item_id,\n                    count(*) AS count\n             FROM plays\n             WHERE user_id = ANY($1) AND NOT blacklisted_by_artist\n               AND played_at > $3 AND played_at < $4\n             GROUP BY 1, 2\n         ), totals AS (\n             SELECT user_id, sum(count) AS total FROM counts GROUP BY user_id\n         ), shares AS (\n             SELECT item_id, user_id, coalesce(counts.count, 0) AS count,\n                    coalesce(counts.count / totals.total, 0)::float8 AS share\n             FROM (SELECT DISTINCT item_id FROM counts WHERE item_id IS NOT NULL) items\n             CROSS JOIN listeners\n             LEFT JOIN counts USING (item_id, user_id)\n             LEFT JOIN totals USING (user_id)\n         )\n         SELECT item_id AS \"item_id!\", avg(share) AS \"average!\", min(share) AS \"minima!\",\n                array_agg(user_id ORDER BY user_id) AS \"user_ids!\",\n                array_agg(count ORDER BY user_id) AS \"counts!\",\n                array_agg(share ORDER BY user_id) AS \"shares!\"\n         FROM shares\n         GROUP BY item_id\n         ORDER BY CASE $5 WHEN 'average' THEN avg(share) ELSE min(share) END DESC, item_id\n         LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "average!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "minima!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "user_ids!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "counts!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "shares!",
+        "type_info": "Float8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0ee7aac946f6471f7bbb949d827d61110bc6537c06d0787d5f57e78ccacf54bc"
+}

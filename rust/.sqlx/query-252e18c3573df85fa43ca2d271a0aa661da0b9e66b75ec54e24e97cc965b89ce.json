@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n         SET access_token = $2, refresh_token = coalesce($3, refresh_token), token_expires_at = $4\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "252e18c3573df85fa43ca2d271a0aa661da0b9e66b75ec54e24e97cc965b89ce"
+}

@@ -1,0 +1,10 @@
+# Only what the build needs. `.env` must never be part of an image.
+*
+!Cargo.toml
+!Cargo.lock
+!.sqlx
+!app
+app/tests
+!shared
+!migrations
+!public

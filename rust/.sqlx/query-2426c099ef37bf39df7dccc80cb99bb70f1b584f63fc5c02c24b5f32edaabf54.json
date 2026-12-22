@@ -1,0 +1,179 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, username, admin, spotify_id, public_token, first_listened_at, history_line,\n                  preferred_stats_period, nb_elements, metric_used, dark_mode, timezone, date_format,\n                  ARRAY(\n                      SELECT artist_id FROM user_blacklisted_artists\n                      WHERE user_id = users.id ORDER BY created_at, artist_id\n                  ) AS \"blacklisted_artists!\"\n           FROM users WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "admin",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "admin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "spotify_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "spotify_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "public_token",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "public_token"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "first_listened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "first_listened_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "history_line",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "history_line"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "preferred_stats_period",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "preferred_stats_period"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "nb_elements",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "nb_elements"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "metric_used",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "metric_used"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "dark_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "dark_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "timezone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "timezone"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "date_format",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "date_format"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "blacklisted_artists!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "2426c099ef37bf39df7dccc80cb99bb70f1b584f63fc5c02c24b5f32edaabf54"
+}

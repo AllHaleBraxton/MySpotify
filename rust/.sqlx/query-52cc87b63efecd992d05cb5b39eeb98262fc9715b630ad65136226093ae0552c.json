@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM plays WHERE id IN (\n             SELECT id FROM (\n                 SELECT id, played_at - lag(played_at) OVER (\n                     PARTITION BY track_id ORDER BY played_at\n                 ) AS gap\n                 FROM plays WHERE user_id = $1\n             ) gaps\n             WHERE gap < make_interval(secs => $2)\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "52cc87b63efecd992d05cb5b39eeb98262fc9715b630ad65136226093ae0552c"
+}

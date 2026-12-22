@@ -1,0 +1,12 @@
+.header {
+  margin-bottom: 16px;
+}
+
+.cover {
+  border-radius: var(--radius);
+  object-fit: cover;
+}
+
+.names > :first-child {
+  margin-bottom: 4px;
+}

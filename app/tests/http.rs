@@ -425,7 +425,10 @@ async fn health_follows_the_database(pool: PgPool) -> TestResult {
     let healthy = server.get("/health").send().await?;
     assert_eq!(healthy.status(), StatusCode::OK);
     let healthy: serde_json::Value = healthy.json().await?;
-    assert_eq!(healthy, json!({ "status": "ok", "version": "1.20.1" }));
+    assert_eq!(
+        healthy,
+        json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") })
+    );
 
     pool.close().await;
     let broken = server.get("/health").send().await?;

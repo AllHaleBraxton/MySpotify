@@ -128,7 +128,7 @@ docker network create myspotify-test
 docker network connect myspotify-test myspotify-rust-build
 docker run -d --name myspotify-pg --network myspotify-test -e POSTGRES_PASSWORD=postgres postgres:18
 docker run -d --name myspotify-mongo --network myspotify-test mongo:8
-docker cp . myspotify-rust-build:/work
+foreach ($item in "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".sqlx", "app", "shared", "migrations", "public") { docker cp $item myspotify-rust-build:/work/ }
 docker exec -e SQLX_OFFLINE=true -e DATABASE_URL=postgres://postgres:postgres@myspotify-pg/postgres -e MONGO_TEST_URL=mongodb://myspotify-mongo:27017 myspotify-rust-build cargo test --workspace --features app/ssr
 ```
 
@@ -189,7 +189,8 @@ Differences from the original on purpose:
   waiting. Imports do wait.
 - A failed poll is not repeated ten times. The next round covers the same time again.
 - Files of a MongoDB import do not exist, so it cannot be retried: start it again.
-- The release check compares with 1.20.1, the version this was ported from.
+- The release check looks at this repository instead of the original. It finds nothing while the repository is
+  private. Every release has to raise `version` in `Cargo.toml` to the name of its tag, and update `Cargo.lock`.
 
 Still as in the original:
 
@@ -250,7 +251,7 @@ Differences from the original on purpose:
 | `.dockerignore` | Lets only the sources into the build, never `.env` |
 | `docker-compose.yml` | The app and `postgres:18`, both with health checks, and the volumes `db` and `imports` |
 | `.env.example` | Every setting, with its default |
-| `app/src/server/routes/health.rs` | New: `GET /health` answers `{"status":"ok","version":"1.20.1"}`, or 503 without the database. Not in the access log. `your_spotify healthcheck` asks it from inside the container |
+| `app/src/server/routes/health.rs` | New: `GET /health` answers `{"status":"ok","version":"<version>"}`, or 503 without the database. Not in the access log. `your_spotify healthcheck` asks it from inside the container |
 
 Checked on 2026-12-22 with `docker compose` on empty volumes:
 
@@ -490,7 +491,7 @@ There are **no incoming webhooks**.
 | [x] | Spotify accounts (authorize, token, refresh) | `tools/oauth/` | `spotify`, `routes/oauth` |
 | [x] | Spotify Web API: profile, recently played, play, playlists, tracks, albums, artists, search | `tools/apis/spotifyApi.ts` | `spotify`, `spotify/ingest` |
 | [x] | Shared request queue: one at a time, two priorities, waits on HTTP 429 | `tools/apis/queueHttpClient.ts` | `spotify/queue` |
-| [x] | GitHub releases of `yooooomi/your_spotify`, for the update notice | `tools/apis/githubApi.ts` | `github` |
+| [x] | GitHub releases of this repository (originally `yooooomi/your_spotify`), for the update notice | `tools/apis/githubApi.ts` | `github` |
 
 ### Configuration
 

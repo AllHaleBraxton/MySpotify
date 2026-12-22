@@ -9,7 +9,7 @@ use crate::{
     ui::{Hint, Icon, IconSize, Svg, copy},
 };
 
-const RELEASES: &str = "https://github.com/Yooooomi/your_spotify/releases";
+const RELEASES: &str = "https://github.com/AllHaleBraxton/MySpotify/releases";
 
 struct Link {
     label: &'static str,

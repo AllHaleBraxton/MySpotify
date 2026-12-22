@@ -43,6 +43,7 @@ mongodb = { workspace = true, optional = true }
 prometheus = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
+semver = { workspace = true, optional = true }
 subtle = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true }
@@ -103,6 +104,7 @@ ssr = [
     "dep:prometheus",
     "dep:reqwest",
     "dep:sqlx",
+    "dep:semver",
     "dep:subtle",
     "dep:tokio",
     "dep:tower-http",

@@ -1,9 +1,20 @@
 # syntax=docker/dockerfile:1
 
 FROM rust:1.100.1-bookworm AS builder
+ARG TARGETARCH
+# The ready-made program, because compiling it takes several minutes
 RUN rustup target add wasm32-unknown-unknown \
-    && cargo install --locked cargo-leptos --version 0.3.11 \
-    && rm -rf /usr/local/cargo/registry
+    && case "$TARGETARCH" in \
+        amd64) arch=x86_64 sum=1c9cf0e1e3ffae6c8b58d29281d949dab560cea613b80d361f323f93071df7c8 ;; \
+        arm64) arch=aarch64 sum=8aa36d841d69fb62fa00a3e0d8670a52dc16a9a94c2c6f96c545d889c49f18aa ;; \
+        *) echo "no cargo-leptos for $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && name="cargo-leptos-$arch-unknown-linux-gnu" \
+    && curl -fsSL -o /tmp/tool.tar.gz \
+        "https://github.com/leptos-rs/cargo-leptos/releases/download/v0.3.11/$name.tar.gz" \
+    && echo "$sum  /tmp/tool.tar.gz" | sha256sum -c - \
+    && tar xzf /tmp/tool.tar.gz -C /usr/local/cargo/bin --strip-components=1 "$name/cargo-leptos" \
+    && rm /tmp/tool.tar.gz
 WORKDIR /build
 COPY . .
 # Checks the SQL queries against `.sqlx/` instead of a database.

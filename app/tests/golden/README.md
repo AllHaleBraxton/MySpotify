@@ -8,7 +8,7 @@ To regenerate both files, with a MongoDB to use at `MONGO_ENDPOINT` (its `golden
 
 ```sh
 # In an empty folder, with the repository at $REPO
-cp -r $REPO/apps/server/src src && cp $REPO/rust/app/tests/golden/generate.ts .
+cp -r $REPO/old/apps/server/src src && cp $REPO/app/tests/golden/generate.ts .
 npm init -y && npm install mongoose@9.7.1 zod@4.4.3 tsx
 MONGO_ENDPOINT=mongodb://localhost:27017/golden npx tsx generate.ts
 ```
@@ -22,7 +22,7 @@ by `<object id>`, because they become other ids in PostgreSQL.
 To regenerate it, after the steps above and in the same folder:
 
 ```sh
-cp $REPO/apps/server/package.json server.json && cp $REPO/rust/app/tests/golden/rest.ts .
+cp $REPO/old/apps/server/package.json server.json && cp $REPO/app/tests/golden/rest.ts .
 npm install $(node -p "Object.entries(require('./server.json').dependencies).map(d => d.join('@')).join(' ')")
 npm pkg set type=commonjs
 MONGO_ENDPOINT=mongodb://localhost:27017/golden CLIENT_ENDPOINT=http://localhost:3000 \

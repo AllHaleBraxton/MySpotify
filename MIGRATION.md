@@ -1,6 +1,7 @@
 # Migration tracker: TypeScript to Rust
 
-Source: `../apps` (read-only reference, Your Spotify 1.20.1). Target: this workspace.
+Source: `old/apps` (read-only reference, Your Spotify 1.20.1). Target: this workspace.
+Paths of the original below, such as `apps/server` and `routes/index.ts`, are inside `old/`.
 `[x]` means ported and verified, `[~]` in progress, `[ ]` not started.
 "Rust module" columns are the planned location until a row is checked.
 
@@ -63,11 +64,12 @@ Checked on 2026-12-22 in a `rust:1.100.1-bookworm` container with `cargo-leptos`
 - [x] `sqlx`, `tokio`, `axum`, `hyper` and `tower` are absent from the WASM dependency graph
 
 Rust is not installed on the development machine, and Docker sees the Google Drive folder as empty
-when it is mounted. So the build copies the sources into a container. In PowerShell, from `rust/`:
+when it is mounted. So the build copies the sources into a container. In PowerShell, from
+the main folder:
 
 ```powershell
 docker run -d --name myspotify-rust-build -w /work rust:1.100.1-bookworm sleep infinity
-docker cp . myspotify-rust-build:/work
+foreach ($item in "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".sqlx", "app", "shared", "migrations", "public") { docker cp $item myspotify-rust-build:/work/ }
 docker exec myspotify-rust-build cargo check --locked -p app --features ssr
 docker exec myspotify-rust-build cargo check --locked -p app --lib --features hydrate --target wasm32-unknown-unknown
 ```
@@ -268,7 +270,7 @@ Not checked: a login with a real Spotify account, and HTTPS behind a reverse pro
 ## Deployment guide
 
 You need Docker with Compose, and a Spotify application from the
-[dashboard](https://developer.spotify.com/dashboard). All commands run in `rust/`.
+[dashboard](https://developer.spotify.com/dashboard). All commands run in the main folder.
 
 ### New installation
 

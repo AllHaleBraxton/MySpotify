@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plays SET user_id = $2\n         WHERE user_id = $1 AND NOT EXISTS (\n             SELECT 1 FROM plays same\n             WHERE same.user_id = $2 AND same.track_id = plays.track_id\n               AND same.played_at = plays.played_at\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a3521ab806db012068c630fd97cb925e860a7afb1f444bf5351e00b4394a874"
+}

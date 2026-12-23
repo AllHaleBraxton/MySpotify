@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\", count(DISTINCT track_id) AS \"differents!\",\n                  coalesce(sum(duration_ms), 0) AS \"duration_ms!\",\n                  count(DISTINCT primary_artist_id) AS \"artists!\",\n                  (SELECT count(*) FROM (\n                      SELECT FROM plays\n                      WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at < $3\n                        AND primary_artist_id IS NOT NULL\n                      GROUP BY primary_artist_id HAVING min(played_at) > $2\n                  ) discovered) AS \"new_artists!\"\n           FROM plays\n           WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at > $2 AND played_at < $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "differents!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "duration_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "artists!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "new_artists!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "c72bdc883c8720046c7c05fbd502e77a2926f4c3d9094c2123548dfc10c05aa7"
+}

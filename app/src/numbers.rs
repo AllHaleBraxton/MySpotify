@@ -27,6 +27,19 @@ pub fn duration(ms: i64) -> String {
     }
 }
 
+/// With commas between thousands, such as `12,345`.
+pub fn grouped(value: i64) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let mut text = if value < 0 { "-" } else { "" }.to_owned();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 /// Growth from `old` to `new` in percent. Between -100 and 100 if one is zero.
 pub fn percent_more(old: i64, new: i64) -> i64 {
     match (old, new) {
@@ -77,6 +90,14 @@ mod tests {
         assert_eq!(duration(240_000), "4m");
         assert_eq!(duration(125_394_000), "1d 10h 49m 54s");
         assert_eq!(minutes(119_999), 1);
+    }
+
+    #[test]
+    fn separates_thousands() {
+        assert_eq!(grouped(0), "0");
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(1000), "1,000");
+        assert_eq!(grouped(-1_234_567), "-1,234,567");
     }
 
     #[test]

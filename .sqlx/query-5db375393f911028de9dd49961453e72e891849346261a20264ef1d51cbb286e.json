@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT unknown_accounts FROM import_jobs WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "unknown_accounts",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "import_jobs",
+            "name": "unknown_accounts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5db375393f911028de9dd49961453e72e891849346261a20264ef1d51cbb286e"
+}

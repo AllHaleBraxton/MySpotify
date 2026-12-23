@@ -31,6 +31,14 @@ pub enum ApiError {
     NotYourSpotify,
     #[error("Update the old application to 1.20.1 and start it once before importing.")]
     OutdatedMongoData,
+    #[error(
+        "It has an account whose Spotify user ID is not known here. Choose under \"Unknown accounts\" where its data should go, then import again."
+    )]
+    UnknownAccount,
+    #[error(
+        "It has more than one account that could go into yours. Add them as new accounts, then merge the right one under Settings, Admin."
+    )]
+    SeveralAccounts,
     #[error("At least one admin must remain.")]
     CannotHaveZeroAdmin,
     #[error("Not found.")]

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plays SET blacklisted_by_artist = true\n         FROM user_blacklisted_artists banned\n         WHERE plays.user_id = $1 AND NOT plays.blacklisted_by_artist\n           AND banned.user_id = $1 AND banned.artist_id = plays.primary_artist_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2ab68092ebfe5d4d6c7581ff3d4f6a1bf61bc21a1860a4f68000747d9e9c4243"
+}

@@ -13,7 +13,10 @@ use {
     super::ApiError,
     crate::server::{
         call::answer,
-        db::{instance, users},
+        db::{
+            instance,
+            users::{self, Merge},
+        },
         github::VERSION,
         jobs::import,
     },
@@ -58,6 +61,31 @@ pub async fn delete_account(user_id: Uuid) -> Answer<()> {
         }
         import::delete_files(&call.state, &files);
         Ok(())
+    })
+    .await
+}
+
+/// Moves the history of one account into another and deletes the first. For
+/// people who have two, for example because Spotify changed their user id.
+#[server(input = Json)]
+pub async fn merge_accounts(from: Uuid, into: Uuid) -> Answer<()> {
+    answer(async |call| {
+        let admin = call.admin().await?;
+        // Their own account has to stay, and with it an admin.
+        if from == into || from == admin.id {
+            return Err(ApiError::Malformed);
+        }
+        let files = import::files_of(&call.state, from).await?;
+        let mut conn = call.state.db.acquire().await?;
+        match users::merge(&mut conn, from, into).await? {
+            Merge::Done { moved } => {
+                tracing::info!(%from, %into, moved, "accounts merged");
+                import::delete_files(&call.state, &files);
+                Ok(())
+            }
+            Merge::NotFound => Err(ApiError::NotFound),
+            Merge::ImportRunning => Err(ApiError::AlreadyImporting),
+        }
     })
     .await
 }

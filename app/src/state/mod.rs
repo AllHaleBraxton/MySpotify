@@ -35,6 +35,8 @@ pub struct State {
     pub accounts: RwSignal<Vec<Account>>,
     pub preferences: RwSignal<GlobalPreferences>,
     pub interval: RwSignal<IntervalChoice>,
+    /// Decides whether the menu shows Wrapped.
+    pub wrapped_year: RwSignal<Option<i32>>,
     pub message: RwSignal<Option<Message>>,
     pub imports: RwSignal<Option<Vec<ImportJob>>>,
     /// Why the list of imports could not be loaded.
@@ -56,6 +58,7 @@ impl State {
             accounts: RwSignal::new(snapshot.accounts),
             preferences: RwSignal::new(snapshot.preferences),
             interval: RwSignal::new(snapshot.interval),
+            wrapped_year: RwSignal::new(snapshot.wrapped_year),
             message: RwSignal::new(None),
             imports: RwSignal::new(None),
             imports_error: RwSignal::new(None),

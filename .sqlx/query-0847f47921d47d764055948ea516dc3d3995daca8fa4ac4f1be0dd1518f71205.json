@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT make_timestamp($2, $3, 1, 0, 0, 0) AT TIME ZONE $1 AS \"start!\",\n                  make_timestamp($2, 12, 1, 0, 0, 0) AT TIME ZONE $1 AS \"end!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "start!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "end!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "0847f47921d47d764055948ea516dc3d3995daca8fa4ac4f1be0dd1518f71205"
+}

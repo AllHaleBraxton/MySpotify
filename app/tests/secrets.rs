@@ -39,7 +39,10 @@ async fn secrets_stay_on_the_server(pool: PgPool) -> TestResult {
     requests.push((Accounts::PATH, json!({ "token": null })));
     for path in ["secret-wrong:secret-pass@127.0.0.1:1", "secret-pass@@bad"] {
         let url = format!("mongodb://{path}/x");
-        requests.push((ImportFromMongodb::PATH, json!({ "connection_string": url })));
+        requests.push((
+            ImportFromMongodb::PATH,
+            json!({ "connection_string": url, "unknown": "create" }),
+        ));
     }
     requests.push((Imports::PATH, body.clone()));
     for (path, body) in requests {
@@ -69,7 +72,11 @@ async fn secrets_stay_on_the_server(pool: PgPool) -> TestResult {
         .migrated()
         .bytes()?;
     for file in [&backup[..], b"secret-file", &backup[..backup.len() - 9]] {
-        answers += &ann.upload("mongodb", &[file]).await?.text().await?;
+        answers += &ann
+            .upload("mongodb?unknown=create", &[file])
+            .await?
+            .text()
+            .await?;
         answers += &format!("{:?}", ann.finished_import().await?);
     }
     end_access().await?;

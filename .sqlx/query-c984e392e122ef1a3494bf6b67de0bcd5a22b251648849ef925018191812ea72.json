@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n         SET public_token = coalesce(public_token, $2),\n             first_listened_at = least(first_listened_at, $3)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c984e392e122ef1a3494bf6b67de0bcd5a22b251648849ef925018191812ea72"
+}

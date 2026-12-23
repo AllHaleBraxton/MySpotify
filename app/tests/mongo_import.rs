@@ -50,7 +50,7 @@ async fn importing_again_changes_nothing(pool: PgPool) -> TestResult {
     let source = Backup::of_dataset()?.open().await?;
 
     let seen = Mutex::new(Vec::new());
-    let first = mongo_import::run(&source.source, &pool, |progress| {
+    let first = mongo_import::run(&source.source, &pool, None, |progress| {
         if let Ok(mut seen) = seen.lock() {
             seen.push(progress);
         }
@@ -73,7 +73,7 @@ async fn importing_again_changes_nothing(pool: PgPool) -> TestResult {
     );
 
     let before = snapshot(&pool).await?;
-    let second = mongo_import::run(&source.source, &pool, |_| ()).await?;
+    let second = mongo_import::run(&source.source, &pool, None, |_| ()).await?;
     assert_eq!(second, mongo_import::Report::default());
     assert_eq!(snapshot(&pool).await?, before);
 
@@ -83,7 +83,7 @@ async fn importing_again_changes_nothing(pool: PgPool) -> TestResult {
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn copies_users_with_settings_and_tokens(pool: PgPool) -> TestResult {
     let source = Backup::of_dataset()?.open().await?;
-    mongo_import::run(&source.source, &pool, |_| ()).await?;
+    mongo_import::run(&source.source, &pool, None, |_| ()).await?;
 
     let id = users::id_by_spotify_id(&pool, "spotify-user-1")
         .await?
@@ -136,7 +136,7 @@ async fn completes_an_existing_user_only_once(pool: PgPool) -> TestResult {
     )
     .await?;
 
-    let report = mongo_import::run(&source.source, &pool, |_| ()).await?;
+    let report = mongo_import::run(&source.source, &pool, None, |_| ()).await?;
     assert_eq!(report.new_users, 1);
     let user = users::get(&pool, id).await?.ok_or("user is gone")?;
     assert_eq!((user.username.as_str(), user.admin), ("new name", true));
@@ -150,7 +150,7 @@ async fn completes_an_existing_user_only_once(pool: PgPool) -> TestResult {
         ..Default::default()
     };
     users::update_settings(&pool, id, &update).await?;
-    mongo_import::run(&source.source, &pool, |_| ()).await?;
+    mongo_import::run(&source.source, &pool, None, |_| ()).await?;
     let user = users::get(&pool, id).await?.ok_or("user is gone")?;
     assert_eq!(user.settings.metric_used, Metric::Number);
 
@@ -193,7 +193,7 @@ async fn survives_incomplete_documents(pool: PgPool) -> TestResult {
         .open()
         .await?;
 
-    let report = mongo_import::run(&source.source, &pool, |_| ()).await?;
+    let report = mongo_import::run(&source.source, &pool, None, |_| ()).await?;
     // The user without Spotify id, the track without id, and two plays.
     assert_eq!(
         (report.new_users, report.new_plays, report.skipped),
@@ -245,14 +245,14 @@ async fn refuses_other_and_outdated_databases(pool: PgPool) -> TestResult {
         &other_file.source,
         &Source::Database(other_database.clone()),
     ] {
-        let result = mongo_import::run(source, &pool, |_| ()).await;
+        let result = mongo_import::run(source, &pool, None, |_| ()).await;
         assert!(
             matches!(result, Err(ImportError::NotYourSpotify)),
             "{result:?}"
         );
     }
     for source in [&old_file.source, &Source::Database(old_database.clone())] {
-        let result = mongo_import::run(source, &pool, |_| ()).await;
+        let result = mongo_import::run(source, &pool, None, |_| ()).await;
         assert!(
             matches!(result, Err(ImportError::OutdatedSource)),
             "{result:?}"
@@ -285,13 +285,13 @@ async fn databases_and_backups_bring_in_the_same(pool: PgPool) -> TestResult {
     let backup = Backup::of_dataset()?;
     let database = backup.store().await?;
     let source = Source::Database(database.clone());
-    let report = mongo_import::run(&source, &pool, |_| ()).await?;
+    let report = mongo_import::run(&source, &pool, None, |_| ()).await?;
     assert_eq!(
         (report.new_users, report.new_plays, report.skipped),
         (2, 2101, 0)
     );
     let before = snapshot(&pool).await?;
-    let report = mongo_import::run(&backup.open().await?.source, &pool, |_| ()).await?;
+    let report = mongo_import::run(&backup.open().await?.source, &pool, None, |_| ()).await?;
     assert_eq!(report, mongo_import::Report::default());
     assert_eq!(snapshot(&pool).await?, before);
     database.drop().await?;

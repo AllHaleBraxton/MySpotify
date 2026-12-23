@@ -8,6 +8,7 @@ mod items;
 mod sessions;
 mod settings;
 mod tops;
+mod wrapped;
 
 pub use self::{
     account::{Login, Logout, RegistrationsDisabled},
@@ -18,4 +19,5 @@ pub use self::{
     sessions::LongestSessions,
     settings::{AccountSettings, AdminSettings, StatisticsSettings},
     tops::{TopAlbums, TopArtists, TopSongs},
+    wrapped::Wrapped,
 };

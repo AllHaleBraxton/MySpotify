@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM users WHERE id = $1 RETURNING public_token, first_listened_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "public_token",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "public_token"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "first_listened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "first_listened_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "e38bf185c67a04e7eca1b3ed3b19ac1afc86645ad30b3b2eb4e10613a6c8ef1d"
+}

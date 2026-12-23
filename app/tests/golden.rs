@@ -30,7 +30,7 @@ const KINDS: [ItemKind; 3] = [ItemKind::Track, ItemKind::Album, ItemKind::Artist
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn matches_the_original_queries(pool: PgPool) -> TestResult {
     let source = Backup::of_dataset()?.open().await?;
-    let report = mongo_import::run(&source.source, &pool, |_| ()).await?;
+    let report = mongo_import::run(&source.source, &pool, None, |_| ()).await?;
     assert_eq!(
         (report.new_users, report.new_plays, report.skipped),
         (2, 2101, 0)

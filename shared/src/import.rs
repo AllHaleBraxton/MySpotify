@@ -25,6 +25,18 @@ text_enum! {
     }
 }
 
+text_enum! {
+    /// What a MongoDB import does with accounts whose Spotify id is not known here.
+    UnknownAccounts {
+        /// Do not start.
+        Refuse = "refuse",
+        /// Create them.
+        Create = "create",
+        /// Put the data into the account of the admin who imports. Only for one.
+        Mine = "mine",
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportJob {
     pub id: Uuid,

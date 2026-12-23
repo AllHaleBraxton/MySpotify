@@ -16,6 +16,8 @@ pub struct Snapshot {
     pub accounts: Vec<Account>,
     pub preferences: GlobalPreferences,
     pub interval: IntervalChoice,
+    /// The year that Wrapped is about, in the months in which it is shown.
+    pub wrapped_year: Option<i32>,
 }
 
 impl Default for Snapshot {
@@ -29,6 +31,7 @@ impl Default for Snapshot {
                 allow_affinity: true,
             },
             interval: IntervalChoice::Today,
+            wrapped_year: None,
         }
     }
 }

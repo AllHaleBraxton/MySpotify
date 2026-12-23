@@ -2,6 +2,7 @@
 
 A self-hosted app that records what you listen to on Spotify and shows statistics about it: your top songs, albums and
 artists, listening times, and what you have in common with other accounts on the same server.
+In December and January, **Wrapped** looks back at your year, from January to November.
 
 This is a Rust port of [Your Spotify](https://github.com/Yooooomi/your_spotify) 1.20.1 by Yooooomi. It is one program with a
 PostgreSQL database, instead of a separate server and client with MongoDB. The original source is in [`old/`](old).

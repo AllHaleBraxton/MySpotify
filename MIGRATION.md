@@ -30,6 +30,11 @@ Each phase stops for approval before the next one starts.
        for a retry, until it is cleaned up.
      - **Running database**: the admin enters a connection string. It can hold a password: it is never stored,
        logged or sent back to the browser. So a failed import cannot be retried and has to be started again.
+   - Accounts match by Spotify id, and Spotify can change it (it recommends the newer `account_id` for linking
+     accounts). So the admin chooses what happens to an unknown account: the import does not start (the default),
+     its data goes into the admin's own account (only if there is exactly one, and the admin has no other in the
+     source), or it becomes a new account. The choice is stored with the job, for a retry.
+   - Settings, Admin can merge two accounts: plays and hidden artists move, the emptied account is deleted.
    - Runs as a background import job with progress. It can be run again: users match on Spotify id,
      catalog rows on their Spotify ids, and plays on user, track and time.
    - The old database is only read. It must already be migrated to 1.20.1.
@@ -45,6 +50,19 @@ Each phase stops for approval before the next one starts.
 6. **`IMPORT_DIR` holds uploaded import files**, default `./data/imports`, replacing `/tmp/imports`.
    Deployments mount it as a volume so that a failed import can be retried after the container is
    recreated.
+7. **Wrapped is new and not part of the original** (since the version after 1.21.0-beta.1). It shows the year in slides.
+   - The menu has it in December, for the current year, and in January, for the year that just ended. The months are in
+     `year_shown_on` in `shared/src/wrapped.rs`. In other months, `/wrapped` only says when to come back.
+   - It uses only plays from January 1 to November 30, in the time zone of the user's settings. Blacklisted artists are
+     left out, and rankings use the user's metric, as on the other pages.
+   - The slide about the last two months covers October and November together. The slide with past years counts
+     January to November of each year too, so a year shows what its own Wrapped would have shown.
+   - The song of each month is always by number of plays, whatever the metric.
+   - The server chooses the year. Only the slide with past years asks for others, and not for later ones. Public links
+     work too, and show the Wrapped of the owner of the link.
+   - The menu is decided when a page is loaded, so a tab left open over the end of a month needs a reload.
+   - Code: `shared/src/wrapped.rs`, `app/src/server/wrapped.rs`, `app/src/server/db/wrapped.rs`,
+     `app/src/api/wrapped.rs`, `app/src/pages/wrapped.rs`. Tests: `app/tests/wrapped.rs`.
 
 ## Phase 1 scaffold
 
@@ -83,7 +101,7 @@ does not sync to Google Drive.
 
 | Part | Where |
 |---|---|
-| Schema | `migrations/0001_schema.sql`, `migrations/0002_time_bucket.sql` |
+| Schema | `migrations/0001_schema.sql`, `migrations/0002_time_bucket.sql`, `migrations/0003_unknown_accounts.sql` |
 | Models used by server and browser | `shared/src/`. Spotify tokens are not among them |
 | Queries | `app/src/server/db/`, checked against the schema at compile time |
 | MongoDB import | `app/src/server/mongo_source.rs` (database or backup), `mongo_archive.rs` (the backup file) and `mongo_import.rs` (the mapping) |
@@ -313,9 +331,14 @@ older, update the old containers and start them once.
    `docker network connect your-spotify-rust_default mongo`. Then choose "Running database" and enter
    `mongodb://mongo:27017/your_spotify`, with `user:password@` before the host if your database has a login.
    The connection string is not stored.
+
+   An account whose Spotify user ID is not known here stops the import, until you choose under "Unknown accounts"
+   where it goes. If the old app had several users, choose "Add as new accounts": they log in later. If it was only
+   you, choose "Put into my account".
 7. When the import shows "Success", compare a few numbers with the old app. All accounts, settings, history
    and public links are there, and the other users just log in as before. Importing again is safe: it only
    adds what is missing.
+   If your history landed in a second account, merge it into yours under Settings, Admin.
 8. If you connected the old database, disconnect it with
    `docker network disconnect your-spotify-rust_default mongo`. Then stop it with `docker stop mongo`.
    Delete its data only when you no longer want to go back.

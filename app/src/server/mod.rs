@@ -21,3 +21,4 @@ pub mod session;
 pub mod snapshot;
 pub mod spotify;
 pub mod state;
+pub mod wrapped;

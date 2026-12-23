@@ -10,7 +10,7 @@ use app::{
             BlacklistArtist, ChangeUsername, DeletePublicToken, GeneratePublicToken, LogOut, Me,
             UnblacklistArtist, UpdateSettings,
         },
-        admin::{Accounts, DeleteAccount, Preferences, SetAdmin, UpdatePreferences},
+        admin::{Accounts, DeleteAccount, MergeAccounts, Preferences, SetAdmin, UpdatePreferences},
         affinity::AffinityTracks,
         imports::{ImportFromMongodb, Imports},
         playback::Play,
@@ -24,6 +24,7 @@ use leptos::server_fn::ServerFn;
 use reqwest::{Response, StatusCode, Url, header};
 use serde_json::json;
 use shared::{
+    import::UnknownAccounts,
     stats::{AffinityMode, Interval, TimeSplit},
     user::{GlobalPreferencesUpdate, SettingsUpdate},
 };
@@ -204,8 +205,13 @@ async fn guards_every_function(pool: PgPool) -> TestResult {
             admin: false
         },
         DeleteAccount { user_id: ann.id },
+        MergeAccounts {
+            from: ann.id,
+            into: ann.id
+        },
         ImportFromMongodb {
-            connection_string: "mongodb://x".to_owned()
+            connection_string: "mongodb://x".to_owned(),
+            unknown: UnknownAccounts::Create,
         },
     );
     let not_admin = (StatusCode::FORBIDDEN, ApiError::NotAdmin);
@@ -217,8 +223,13 @@ async fn guards_every_function(pool: PgPool) -> TestResult {
             admin: true
         },
         DeleteAccount { user_id: ann.id },
+        MergeAccounts {
+            from: ann.id,
+            into: ann.id
+        },
         ImportFromMongodb {
-            connection_string: "mongodb://x".to_owned()
+            connection_string: "mongodb://x".to_owned(),
+            unknown: UnknownAccounts::Create,
         },
         UpdatePreferences {
             update: GlobalPreferencesUpdate::default()
@@ -268,6 +279,16 @@ async fn guards_every_function(pool: PgPool) -> TestResult {
         (StatusCode::BAD_REQUEST, ApiError::CannotHaveZeroAdmin),
         last
     );
+    // The own account would be gone.
+    for from in [ann.id, bob.id] {
+        let own = MergeAccounts { from, into: from };
+        assert_eq!(ann.call(own).await?.1, Err(ApiError::Malformed));
+    }
+    let own = MergeAccounts {
+        from: ann.id,
+        into: bob.id,
+    };
+    assert_eq!(ann.call(own).await?.1, Err(ApiError::Malformed));
     ann.ask(DeleteAccount { user_id: bob.id }).await?;
     let gone = DeleteAccount {
         user_id: Uuid::new_v4(),

@@ -13,6 +13,7 @@ use super::{
     db::{instance, users},
     negotiation,
     state::AppState,
+    wrapped,
 };
 use crate::{api::ApiError, state::Snapshot};
 
@@ -59,11 +60,16 @@ async fn load(state: &AppState, headers: &HeaderMap, uri: &Uri) -> Result<Snapsh
         Some(_) => users::accounts(db).await?,
         None => Vec::new(),
     };
+    let wrapped_year = match &user {
+        Some(user) => wrapped::year_shown(db, user, &state.config.timezone).await?,
+        None => None,
+    };
     Ok(Snapshot {
         user,
         token,
         accounts,
         preferences: instance::preferences(db).await?,
+        wrapped_year,
         ..Snapshot::default()
     }
     .with_interval_of(field))

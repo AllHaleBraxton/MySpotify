@@ -1,6 +1,6 @@
 //! State of history imports.
 
-use shared::import::{ImportJob, ImportKind, ImportStatus};
+use shared::import::{ImportJob, ImportKind, ImportStatus, UnknownAccounts};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
@@ -66,6 +66,32 @@ pub async fn file_paths(
     )
     .fetch_optional(db)
     .await
+}
+
+/// Keeps what a MongoDB import does with unknown accounts, for a retry.
+pub async fn remember_choice(
+    db: impl PgExecutor<'_>,
+    job_id: Uuid,
+    unknown: UnknownAccounts,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE import_jobs SET unknown_accounts = $2 WHERE id = $1",
+        job_id,
+        unknown.as_str(),
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn choice(db: impl PgExecutor<'_>, job_id: Uuid) -> sqlx::Result<UnknownAccounts> {
+    let choice = sqlx::query_scalar!(
+        "SELECT unknown_accounts FROM import_jobs WHERE id = $1",
+        job_id
+    )
+    .fetch_one(db)
+    .await?;
+    choice.map_or(Ok(UnknownAccounts::Refuse), |choice| parse(&choice))
 }
 
 pub async fn set_progress(

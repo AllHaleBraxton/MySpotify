@@ -1,0 +1,4 @@
+[env]
+# The database tests of one program share 20 connections, and each may use 5.
+# With more tests at once, some wait 30 seconds for a connection and fail.
+RUST_TEST_THREADS = "4"

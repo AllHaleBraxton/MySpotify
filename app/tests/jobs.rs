@@ -23,7 +23,7 @@ use common::{
 };
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use shared::import::{ImportKind, ImportStatus};
+use shared::import::{ImportKind, ImportStatus, UnknownAccounts};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -342,7 +342,7 @@ async fn imports_mongodb_backups_in_the_background(pool: PgPool) -> TestResult {
     let server = Server::start(&pool).await?;
     let ann = server.user("ann").await?;
     let code = async |file: &[u8]| -> TestResult<(StatusCode, Value)> {
-        let response = ann.upload("mongodb", &[file]).await?;
+        let response = ann.upload("mongodb?unknown=create", &[file]).await?;
         let status = response.status();
         let body: Value = response.json().await?;
         Ok((status, body["code"].clone()))
@@ -366,7 +366,9 @@ async fn imports_mongodb_backups_in_the_background(pool: PgPool) -> TestResult {
     assert!(server.uploaded_files()?.is_empty());
 
     let backup = Backup::of_dataset()?.compressed()?;
-    let two = ann.upload("mongodb", &[&backup, &backup]).await?;
+    let two = ann
+        .upload("mongodb?unknown=create", &[&backup, &backup])
+        .await?;
     assert_eq!(two.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         code(&backup).await?,
@@ -394,6 +396,7 @@ async fn imports_from_mongodb_in_the_background(pool: PgPool) -> TestResult {
     let url = format!("{}/{}", base.trim_end_matches('/'), source.name());
     let import = |url: &str| ImportFromMongodb {
         connection_string: url.to_owned(),
+        unknown: UnknownAccounts::Create,
     };
 
     // Problems show at once, without a job.
@@ -447,8 +450,9 @@ async fn failed_backup_imports_can_be_retried(pool: PgPool) -> TestResult {
         let name = format!("{}.archive", Uuid::new_v4());
         std::fs::write(folder.join(&name), bytes)?;
         let job = import_jobs::create(&pool, ann.id, ImportKind::MongoDb, 0, &[name]).await?;
+        let job = job.ok_or("no job")?;
         startup::prepare(&server.state).await?;
-        Ok(job.ok_or("no job")?)
+        Ok(job)
     };
 
     let job_id = interrupted(&Backup::of_dataset()?.compressed()?).await?;
@@ -462,6 +466,10 @@ async fn failed_backup_imports_can_be_retried(pool: PgPool) -> TestResult {
     sqlx::query("UPDATE users SET admin = true")
         .execute(&pool)
         .await?;
+    // Nothing was chosen for unknown accounts.
+    let refused = ann.call(retry.clone()).await?.1;
+    assert_eq!(refused, Err(ApiError::UnknownAccount));
+    import_jobs::remember_choice(&pool, job_id, UnknownAccounts::Create).await?;
     ann.ask(retry).await?;
     let job = ann.finished_import().await?;
     assert_eq!((job.id, job.status), (job_id, ImportStatus::Success));
@@ -512,5 +520,72 @@ async fn repairs_data_at_the_start(pool: PgPool) -> TestResult {
     let requests = server.spotify.routes().len();
     startup::repair(&server.state).await?;
     assert_eq!(server.spotify.routes().len(), requests);
+    Ok(())
+}
+
+/// Like after Spotify changed the id of a user.
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn backups_can_go_into_the_admins_account(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let owner = bson::oid::ObjectId::new();
+    let at = bson::DateTime::from_millis(1_700_000_000_000);
+    let person =
+        |id, spotify_id: &str| bson::doc! { "_id": id, "username": "old", "spotifyId": spotify_id };
+    let backup = |people: Vec<bson::Document>| {
+        Backup::new()
+            .with("users", people)
+            .with("artists", vec![bson::doc! { "id": "a", "name": "A" }])
+            .with(
+                "albums",
+                vec![bson::doc! { "id": "b", "name": "B", "artists": ["a"] }],
+            )
+            .with(
+                "tracks",
+                vec![bson::doc! { "id": "t", "name": "T", "album": "b", "artists": ["a"] }],
+            )
+            .with(
+                "infos",
+                vec![bson::doc! { "owner": owner, "id": "t", "played_at": at }],
+            )
+            .migrated()
+            .bytes()
+    };
+    let code = async |choice: &str, file: &[u8]| -> TestResult<Value> {
+        let answer = ann.upload(&format!("mongodb{choice}"), &[file]).await?;
+        let body: Value = answer.json().await?;
+        Ok(body["code"].clone())
+    };
+
+    let one = backup(vec![person(owner, "former-id")])?;
+    for choice in ["", "?unknown=refuse"] {
+        assert_eq!(code(choice, &one).await?, "BACKUP_UNKNOWN_ACCOUNT");
+    }
+    // Which of them is the admin?
+    let other = person(bson::oid::ObjectId::new(), "someone");
+    let two = backup(vec![person(owner, "former-id"), other])?;
+    assert_eq!(
+        code("?unknown=mine", &two).await?,
+        "BACKUP_SEVERAL_ACCOUNTS"
+    );
+    // The other one is certainly someone else.
+    let own = users::get(&pool, ann.id).await?.ok_or("ann is gone")?;
+    let own = person(bson::oid::ObjectId::new(), &own.spotify_id);
+    let known = backup(vec![person(owner, "former-id"), own])?;
+    assert_eq!(
+        code("?unknown=mine", &known).await?,
+        "BACKUP_SEVERAL_ACCOUNTS"
+    );
+    assert!(ann.ask(Imports {}).await?.is_empty());
+    assert!(server.uploaded_files()?.is_empty());
+
+    assert_eq!(code("?unknown=mine", &one).await?, "IMPORT_STARTED");
+    assert_eq!(ann.finished_import().await?.status, ImportStatus::Success);
+    assert_eq!(users::accounts(&pool).await?.len(), 1);
+    let owners: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM plays")
+        .fetch_all(&pool)
+        .await?;
+    assert_eq!(owners, [ann.id]);
+    assert_eq!(plays::history(&pool, ann.id, None, 0, 9).await?.len(), 1);
     Ok(())
 }

@@ -14,6 +14,7 @@ use crate::{
         AccountSettings, AdminSettings, Affinity, AffinityAlbums, AffinityArtists, AffinitySongs,
         AlbumStats, AllStats, ArtistStats, Benchmarks, Home, Login, Logout, LongestSessions,
         RegistrationsDisabled, StatisticsSettings, TopAlbums, TopArtists, TopSongs, TrackStats,
+        Wrapped,
     },
     state::{SHARED_INTERVAL, Snapshot, State, state},
 };
@@ -92,6 +93,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("/") view=private(Home) />
                         <Route path=path!("/all") view=private(AllStats) />
                         <Route path=path!("/sessions") view=private(LongestSessions) />
+                        <Route path=path!("/wrapped") view=private(Wrapped) />
                         <Route path=path!("/top/songs") view=private(TopSongs) />
                         <Route path=path!("/top/albums") view=private(TopAlbums) />
                         <Route path=path!("/top/artists") view=private(TopArtists) />

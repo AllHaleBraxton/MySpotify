@@ -15,6 +15,7 @@ pub mod plays;
 pub mod repair;
 pub mod stats;
 pub mod users;
+pub mod wrapped;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("../migrations");
 

@@ -36,6 +36,18 @@ impl State {
         );
     }
 
+    pub fn merge_accounts(self, from: Uuid, into: Uuid) {
+        self.change(
+            admin::merge_accounts(from, into),
+            "Could not merge these accounts. If an import is running, wait until it ends.",
+            move |()| {
+                self.accounts
+                    .update(|accounts| accounts.retain(|account| account.id != from));
+                self.success("Successfully merged the accounts");
+            },
+        );
+    }
+
     pub fn allow_registrations(self, allowed: bool) {
         let update = GlobalPreferencesUpdate {
             allow_registrations: Some(allowed),

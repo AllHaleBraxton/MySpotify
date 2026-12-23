@@ -312,3 +312,96 @@ pub async fn forget_tokens(
     .await?;
     Ok(())
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Merge {
+    Done {
+        moved: u64,
+    },
+    NotFound,
+    /// It could still add plays to an account that is about to go.
+    ImportRunning,
+}
+
+/// Moves all plays and hidden artists into another account, and deletes the
+/// emptied one. Name, tokens and settings of the other account stay.
+pub async fn merge(conn: &mut PgConnection, from: Uuid, into: Uuid) -> sqlx::Result<Merge> {
+    let mut tx = conn.begin().await?;
+    // Also keeps new plays and imports of both out until the end.
+    let found = sqlx::query_scalar!(
+        "SELECT id FROM users WHERE id = $1 OR id = $2 ORDER BY id FOR UPDATE",
+        from,
+        into,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    if found.len() != 2 {
+        return Ok(Merge::NotFound);
+    }
+    let import_running = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+             SELECT 1 FROM import_jobs
+             WHERE status = 'progress' AND (user_id = $1 OR user_id = $2 OR kind = 'mongodb')
+           ) AS "running!""#,
+        from,
+        into,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if import_running {
+        return Ok(Merge::ImportRunning);
+    }
+
+    sqlx::query!(
+        "INSERT INTO user_blacklisted_artists (user_id, artist_id, created_at)
+         SELECT $2, artist_id, created_at FROM user_blacklisted_artists WHERE user_id = $1
+         ON CONFLICT DO NOTHING",
+        from,
+        into,
+    )
+    .execute(&mut *tx)
+    .await?;
+    let moved = sqlx::query!(
+        "UPDATE plays SET user_id = $2
+         WHERE user_id = $1 AND NOT EXISTS (
+             SELECT 1 FROM plays same
+             WHERE same.user_id = $2 AND same.track_id = plays.track_id
+               AND same.played_at = plays.played_at
+         )",
+        from,
+        into,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    sqlx::query!(
+        "UPDATE plays SET blacklisted_by_artist = true
+         FROM user_blacklisted_artists banned
+         WHERE plays.user_id = $1 AND NOT plays.blacklisted_by_artist
+           AND banned.user_id = $1 AND banned.artist_id = plays.primary_artist_id",
+        into,
+    )
+    .execute(&mut *tx)
+    .await?;
+    // Links that were shared keep working. The old account has to be gone
+    // first, because no two accounts can have the same token.
+    let gone = sqlx::query!(
+        "DELETE FROM users WHERE id = $1 RETURNING public_token, first_listened_at",
+        from,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE users
+         SET public_token = coalesce(public_token, $2),
+             first_listened_at = least(first_listened_at, $3)
+         WHERE id = $1",
+        into,
+        gone.public_token,
+        gone.first_listened_at,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Merge::Done { moved })
+}

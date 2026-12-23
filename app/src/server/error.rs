@@ -22,6 +22,8 @@ impl ApiError {
             | Self::UnreadableBackup
             | Self::NotYourSpotify
             | Self::OutdatedMongoData
+            | Self::UnknownAccount
+            | Self::SeveralAccounts
             | Self::CannotHaveZeroAdmin => StatusCode::BAD_REQUEST,
             Self::NotLogged | Self::AffinityNotAllowed => StatusCode::UNAUTHORIZED,
             Self::NotAdmin | Self::PremiumRequired => StatusCode::FORBIDDEN,
@@ -46,6 +48,8 @@ impl ApiError {
             Self::UnreadableBackup => "BACKUP_UNREADABLE",
             Self::NotYourSpotify => "BACKUP_NOT_YOUR_SPOTIFY",
             Self::OutdatedMongoData => "BACKUP_OUTDATED",
+            Self::UnknownAccount => "BACKUP_UNKNOWN_ACCOUNT",
+            Self::SeveralAccounts => "BACKUP_SEVERAL_ACCOUNTS",
             Self::SpotifyLoginRequired | Self::SpotifyBusy | Self::Spotify => "SPOTIFY_ERROR",
             _ => return None,
         })
@@ -109,6 +113,8 @@ impl From<ImportError> for ApiError {
         match error {
             ImportError::NotYourSpotify => Self::NotYourSpotify,
             ImportError::OutdatedSource => Self::OutdatedMongoData,
+            ImportError::UnknownAccount => Self::UnknownAccount,
+            ImportError::SeveralAccounts => Self::SeveralAccounts,
             ImportError::InvalidConnectionString => Self::InvalidMongoConnection,
             ImportError::Database(error) => {
                 tracing::error!(kind = %mongo_error_kind(&error), "MongoDB cannot be read");

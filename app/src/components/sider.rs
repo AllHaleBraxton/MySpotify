@@ -53,6 +53,8 @@ const TOPS: &[Link] = &[
         Icon::Album,
     ),
 ];
+/// Only in some months, see `shared::wrapped`.
+const YEAR: &[Link] = &[link("Wrapped", "/wrapped", Icon::Sparkles, Icon::Sparkles)];
 const PEOPLE: &[Link] = &[link(
     "Affinity",
     "/collaborative/affinity",
@@ -104,6 +106,9 @@ pub fn Sider(#[prop(optional)] drawer: bool) -> impl IntoView {
             </button>
             <nav>
                 <Category label="General" links=GENERAL />
+                <Show when=move || state.wrapped_year.read().is_some()>
+                    <Category label="Your year" links=YEAR />
+                </Show>
                 <Category label="Tops" links=TOPS />
                 <Show when=move || with_people.get()>
                     <Category label="With people" links=PEOPLE />

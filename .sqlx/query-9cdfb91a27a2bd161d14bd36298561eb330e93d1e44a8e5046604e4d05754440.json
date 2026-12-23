@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT extract(year FROM played_at AT TIME ZONE $2)::integer AS \"year!\"\n           FROM plays\n           WHERE user_id = $1 AND NOT blacklisted_by_artist AND played_at < $3\n             AND extract(month FROM played_at AT TIME ZONE $2) < 12\n           ORDER BY 1 DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "year!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9cdfb91a27a2bd161d14bd36298561eb330e93d1e44a8e5046604e4d05754440"
+}

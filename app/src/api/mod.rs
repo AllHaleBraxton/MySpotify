@@ -15,6 +15,7 @@ pub mod playback;
 pub mod playlists;
 pub mod stats;
 pub mod tops;
+pub mod wrapped;
 
 pub use error::ApiError;
 

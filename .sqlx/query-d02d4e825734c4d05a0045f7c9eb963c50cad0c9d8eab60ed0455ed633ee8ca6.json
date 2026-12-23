@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_blacklisted_artists (user_id, artist_id, created_at)\n         SELECT $2, artist_id, created_at FROM user_blacklisted_artists WHERE user_id = $1\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d02d4e825734c4d05a0045f7c9eb963c50cad0c9d8eab60ed0455ed633ee8ca6"
+}

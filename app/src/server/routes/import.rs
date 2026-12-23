@@ -4,12 +4,13 @@
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Multipart, State, multipart::MultipartError},
+    extract::{DefaultBodyLimit, Multipart, Query, State, multipart::MultipartError},
     http::HeaderMap,
     routing::post,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
-use shared::import::{ImportKind, ImportStatus};
+use shared::import::{ImportKind, ImportStatus, UnknownAccounts};
 
 use crate::{
     api::ApiError,
@@ -52,24 +53,37 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route(
             "/import/privacy",
-            post(|state, headers, files| upload(ImportKind::Privacy, state, headers, files))
-                .layer(EXPORT.body()),
+            post(|state, query, headers, files| {
+                upload(ImportKind::Privacy, state, query, headers, files)
+            })
+            .layer(EXPORT.body()),
         )
         .route(
             "/import/full-privacy",
-            post(|state, headers, files| upload(ImportKind::FullPrivacy, state, headers, files))
-                .layer(EXPORT.body()),
+            post(|state, query, headers, files| {
+                upload(ImportKind::FullPrivacy, state, query, headers, files)
+            })
+            .layer(EXPORT.body()),
         )
         .route(
             "/import/mongodb",
-            post(|state, headers, files| upload(ImportKind::MongoDb, state, headers, files))
-                .layer(BACKUP.body()),
+            post(|state, query, headers, files| {
+                upload(ImportKind::MongoDb, state, query, headers, files)
+            })
+            .layer(BACKUP.body()),
         )
+}
+
+#[derive(Deserialize)]
+struct Choices {
+    /// Only for MongoDB
+    unknown: Option<UnknownAccounts>,
 }
 
 async fn upload(
     kind: ImportKind,
     State(state): State<AppState>,
+    Query(choices): Query<Choices>,
     headers: HeaderMap,
     mut form: Multipart,
 ) -> Result<Json<Value>, ApiError> {
@@ -106,7 +120,10 @@ async fn upload(
         return Err(ApiError::Malformed);
     }
     match kind {
-        ImportKind::MongoDb => import_mongo::start_from_backup(&state, user.id, files).await?,
+        ImportKind::MongoDb => {
+            let unknown = choices.unknown.unwrap_or(UnknownAccounts::Refuse);
+            import_mongo::start_from_backup(&state, user.id, files, unknown).await?
+        }
         _ => import::start(&state, user.id, kind, files).await?,
     };
     Ok(Json(json!({ "code": "IMPORT_STARTED" })))

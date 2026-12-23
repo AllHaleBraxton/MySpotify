@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use shared::import::{ImportJob, ImportKind};
+use shared::import::{ImportJob, ImportKind, UnknownAccounts};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -18,7 +18,7 @@ use crate::{
         db::{import_jobs, users},
         error::mongo_error_kind,
         mongo_archive::{Archive, ArchiveError},
-        mongo_import::{self, ImportError, Progress},
+        mongo_import::{self, ImportError, Progress, Redirect},
         mongo_source::Source,
         secret::Secret,
         state::AppState,
@@ -33,13 +33,16 @@ pub async fn start_from_backup(
     state: &AppState,
     admin_id: Uuid,
     files: Uploads,
+    unknown: UnknownAccounts,
 ) -> Result<Uuid, ApiError> {
     let source = open(state, files.names()).await?;
+    let redirect = mongo_import::match_accounts(&source, &state.db, admin_id, unknown).await?;
     let job_id = import_jobs::create(&state.db, admin_id, ImportKind::MongoDb, 0, files.names())
         .await?
         .ok_or(ApiError::AlreadyImporting)?;
     files.keep();
-    run(state, admin_id, job_id, source);
+    import_jobs::remember_choice(&state.db, job_id, unknown).await?;
+    run(state, admin_id, job_id, source, redirect);
     Ok(job_id)
 }
 
@@ -49,13 +52,15 @@ pub async fn start_from_database(
     state: &AppState,
     admin_id: Uuid,
     connection_string: Secret,
+    unknown: UnknownAccounts,
 ) -> Result<Uuid, ApiError> {
     let source = Source::connect(connection_string.expose()).await?;
     source.check().await?;
+    let redirect = mongo_import::match_accounts(&source, &state.db, admin_id, unknown).await?;
     let job_id = import_jobs::create(&state.db, admin_id, ImportKind::MongoDb, 0, &[])
         .await?
         .ok_or(ApiError::AlreadyImporting)?;
-    run(state, admin_id, job_id, source);
+    run(state, admin_id, job_id, source, redirect);
     Ok(job_id)
 }
 
@@ -77,8 +82,10 @@ pub(super) async fn retry(
         }
         source => source?,
     };
+    let unknown = import_jobs::choice(&state.db, job.id).await?;
+    let redirect = mongo_import::match_accounts(&source, &state.db, user_id, unknown).await?;
     import::restart(state, job.id).await?;
-    run(state, user_id, job.id, source);
+    run(state, user_id, job.id, source, redirect);
     Ok(())
 }
 
@@ -91,23 +98,28 @@ async fn open(state: &AppState, files: &[String]) -> Result<Source, ImportError>
     Ok(source)
 }
 
-fn run(state: &AppState, admin_id: Uuid, job_id: Uuid, source: Source) {
+fn run(state: &AppState, admin_id: Uuid, job_id: Uuid, source: Source, redirect: Option<Redirect>) {
     run_in_background(
         state,
         admin_id,
         job_id,
         ImportKind::MongoDb,
-        import(state.clone(), job_id, source),
+        import(state.clone(), job_id, source, redirect),
     );
 }
 
-async fn import(state: AppState, job_id: Uuid, source: Source) -> Result<(), JobError> {
+async fn import(
+    state: AppState,
+    job_id: Uuid,
+    source: Source,
+    redirect: Option<Redirect>,
+) -> Result<(), JobError> {
     let (progress, updates) = watch::channel(Progress {
         current: 0,
         total: 0,
     });
     let import = async {
-        let result = mongo_import::run(&source, &state.db, |now| {
+        let result = mongo_import::run(&source, &state.db, redirect, |now| {
             progress.send_replace(now);
         })
         .await;

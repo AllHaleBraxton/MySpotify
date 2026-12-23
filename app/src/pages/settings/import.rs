@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use leptos::{ev::KeyboardEvent, html, prelude::*, task::spawn_local};
-use shared::import::{ImportJob, ImportKind, ImportStatus};
+use shared::import::{ImportJob, ImportKind, ImportStatus, UnknownAccounts};
 
 use super::Line;
 use crate::{
@@ -185,7 +185,12 @@ static BACKUP: Export = Export {
 };
 
 #[component]
-fn Files(of: &'static Export) -> impl IntoView {
+fn Files(
+    of: &'static Export,
+    /// Only for backups
+    #[prop(optional)]
+    unknown: Option<RwSignal<UnknownAccounts>>,
+) -> impl IntoView {
     let state = state();
     let input = NodeRef::<html::Input>::new();
     let names = RwSignal::new(Vec::<String>::new());
@@ -195,8 +200,9 @@ fn Files(of: &'static Export) -> impl IntoView {
             return;
         };
         loading.set(true);
+        let unknown = unknown.map(|unknown| unknown.get_untracked());
         spawn_local(async move {
-            let answer = upload::send(of.kind, &files).await;
+            let answer = upload::send(of.kind, &files, unknown).await;
             state.import_started(&answer);
             loading.try_set(false);
         });
@@ -255,6 +261,13 @@ fn MongoDb() -> impl IntoView {
     let from_backup = RwSignal::new(true);
     let options = [(true, "Backup file"), (false, "Running database")];
     let options = options.map(|(way, name)| (way, name.to_owned())).to_vec();
+    let unknown = RwSignal::new(UnknownAccounts::Refuse);
+    let choices = [
+        (UnknownAccounts::Refuse, "Ask me first"),
+        (UnknownAccounts::Mine, "Put into my account"),
+        (UnknownAccounts::Create, "Add as new accounts"),
+    ];
+    let choices = choices.map(|(choice, name)| (choice, name.to_owned()));
     view! {
         <Select
             label="Import from"
@@ -264,8 +277,22 @@ fn MongoDb() -> impl IntoView {
             options=Signal::stored(options)
             on_change=move |chosen| from_backup.set(chosen)
         />
-        <Show when=move || from_backup.get() fallback=|| view! { <Connection /> }>
-            <Files of=&BACKUP />
+        <Select
+            label="Unknown accounts"
+            outlined=true
+            class="importer-selectimport"
+            value=unknown
+            options=Signal::stored(choices.to_vec())
+            on_change=move |chosen| unknown.set(chosen)
+        />
+        <span class="text text-normal importer-explanation">
+            "Accounts are matched by their Spotify user ID, which Spotify can change. An account is unknown if nobody here has its ID."
+        </span>
+        <Show
+            when=move || from_backup.get()
+            fallback=move || view! { <Connection unknown=unknown /> }
+        >
+            <Files of=&BACKUP unknown=unknown />
         </Show>
     }
 }
@@ -273,7 +300,7 @@ fn MongoDb() -> impl IntoView {
 /// The connection string can contain a password. It stays in the input and
 /// leaves it when it is sent: no signal, storage or address ever holds it.
 #[component]
-fn Connection() -> impl IntoView {
+fn Connection(unknown: RwSignal<UnknownAccounts>) -> impl IntoView {
     let state = state();
     let input = NodeRef::<html::Input>::new();
     let is_empty = RwSignal::new(true);
@@ -289,8 +316,9 @@ fn Connection() -> impl IntoView {
         input.set_value("");
         is_empty.set(true);
         loading.set(true);
+        let unknown = unknown.get_untracked();
         spawn_local(async move {
-            let answer = imports::import_from_mongodb(connection_string).await;
+            let answer = imports::import_from_mongodb(connection_string, unknown).await;
             state.import_started(&answer);
             loading.try_set(false);
         });

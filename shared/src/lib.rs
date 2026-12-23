@@ -48,6 +48,7 @@ pub mod play;
 pub mod playlist;
 pub mod stats;
 pub mod user;
+pub mod wrapped;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("unknown {kind}: {value:?}")]

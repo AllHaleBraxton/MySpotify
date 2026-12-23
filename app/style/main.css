@@ -1510,6 +1510,13 @@ h6 {
   width: 200px;
   margin-bottom: 16px !important;
 }
+.merge-select {
+  width: 100%;
+  margin-top: 16px;
+}
+.merge-button {
+  margin-top: 16px;
+}
 
 /* public-token */
 .public-token-disclaimer {
@@ -2452,4 +2459,312 @@ h6 {
 .account-remember-me {
   margin-top: 9px;
   margin-bottom: 1px;
+}
+
+/* wrapped: white text on strong colors, in light and dark mode */
+.wrapped-content {
+  padding: var(--page-padding);
+}
+.wrapped-note {
+  padding: 32px 16px;
+  text-align: center;
+}
+.wrapped-story {
+  --wrapped-from: #7b1fa2;
+  --wrapped-to: #c2185b;
+  display: flex;
+  flex-direction: column;
+  max-width: 900px;
+  min-height: min(680px, calc(100vh - 130px));
+  margin: 0 auto;
+  padding: 16px;
+  border-radius: 16px;
+  color: white;
+  background: linear-gradient(140deg, var(--wrapped-from), var(--wrapped-to));
+}
+.wrapped-color-1 {
+  --wrapped-from: #0d47a1;
+  --wrapped-to: #7b1fa2;
+}
+.wrapped-color-2 {
+  --wrapped-from: #004d40;
+  --wrapped-to: #01579b;
+}
+.wrapped-color-3 {
+  --wrapped-from: #b71c1c;
+  --wrapped-to: #6a1b9a;
+}
+.wrapped-color-4 {
+  --wrapped-from: #283593;
+  --wrapped-to: #00695c;
+}
+.wrapped-steps {
+  display: flex;
+  gap: 4px;
+}
+/* The line is thin, but the area to press is not. */
+.wrapped-step {
+  flex: 1;
+  height: 24px;
+  padding: 10px 0;
+}
+.wrapped-step::before {
+  content: '';
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.35);
+}
+.wrapped-step-done::before {
+  background-color: white;
+}
+.wrapped-step:focus-visible,
+.wrapped-button:focus-visible {
+  outline-color: white;
+}
+.wrapped-slides {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+.wrapped-slide {
+  width: 100%;
+  padding: 16px;
+  text-align: center;
+  animation: wrapped-appear 0.5s var(--ease);
+}
+.wrapped-slide[hidden] {
+  display: none;
+}
+@keyframes wrapped-appear {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-slide {
+    animation: none;
+  }
+}
+.wrapped-huge {
+  margin: 16px 0;
+  font-size: clamp(36px, 8vw, 72px);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.wrapped-title {
+  margin-bottom: 24px;
+  font-size: clamp(26px, 5vw, 40px);
+}
+.wrapped-lead {
+  margin: 0;
+  font-size: 20px;
+}
+.wrapped-ranking {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+}
+.wrapped-cover {
+  flex-shrink: 0;
+  border-radius: 6px;
+}
+.wrapped-cover-large {
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+}
+.wrapped-rows,
+.wrapped-genres,
+.wrapped-months,
+.wrapped-summary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wrapped-rows {
+  flex: 1;
+  min-width: 0;
+  max-width: 440px;
+}
+.wrapped-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+.wrapped-rank {
+  flex-shrink: 0;
+  width: 24px;
+  font-size: 24px;
+  font-weight: bold;
+  text-align: center;
+}
+.wrapped-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+}
+.wrapped-name {
+  font-size: 18px;
+  font-weight: bold;
+}
+.wrapped-genres > li {
+  margin-bottom: 8px;
+  font-size: 22px;
+  text-transform: capitalize;
+}
+.wrapped-genres > :first-child {
+  font-size: clamp(32px, 7vw, 56px);
+  font-weight: bold;
+}
+.wrapped-months {
+  display: flex;
+  max-width: 640px;
+  margin: 24px auto 0;
+  gap: 8px;
+}
+.wrapped-month {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  opacity: 0.75;
+}
+.wrapped-month-best {
+  font-weight: bold;
+  opacity: 1;
+}
+.wrapped-bar-space {
+  display: flex;
+  align-items: flex-end;
+  height: 160px;
+  margin-bottom: 6px;
+}
+.wrapped-bar {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background-color: rgba(255, 255, 255, 0.6);
+}
+.wrapped-month-best .wrapped-bar {
+  background-color: white;
+}
+.wrapped-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 16px;
+  text-align: left;
+}
+.wrapped-fact {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px;
+  gap: 8px;
+  border-radius: 12px;
+  background-color: rgba(0, 0, 0, 0.25);
+}
+.wrapped-fact > strong {
+  font-size: 24px;
+}
+.wrapped-summary-list > li {
+  margin-bottom: 4px;
+  font-size: 18px;
+  font-weight: bold;
+}
+.wrapped-fact > .wrapped-rows {
+  max-width: none;
+}
+.wrapped-fact > .wrapped-rows > :last-child {
+  margin-bottom: 0;
+}
+.wrapped-month-songs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  margin: 0;
+  padding: 0;
+  gap: 16px;
+  list-style: none;
+}
+.wrapped-month-song {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+  text-align: left;
+}
+.wrapped-month-name {
+  font-size: 14px;
+}
+.wrapped-years {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.wrapped-year {
+  padding: 8px 16px;
+  border-radius: 20px;
+  background-color: rgba(0, 0, 0, 0.25);
+  color: white;
+  font-size: 16px;
+}
+.wrapped-year:hover {
+  background-color: rgba(0, 0, 0, 0.4);
+}
+.wrapped-year[aria-pressed='true'] {
+  background-color: white;
+  color: black;
+  font-weight: bold;
+}
+.wrapped-year:focus-visible {
+  outline-color: white;
+}
+.wrapped-history-year {
+  margin: 16px 0;
+}
+.wrapped-buttons {
+  display: flex;
+  justify-content: space-between;
+}
+.wrapped-button {
+  display: inline-flex;
+  padding: 12px;
+  border-radius: 50%;
+  background-color: rgba(0, 0, 0, 0.25);
+}
+.wrapped-button:hover {
+  background-color: rgba(0, 0, 0, 0.4);
+}
+.wrapped-button:disabled {
+  visibility: hidden;
+}
+@media screen and (max-width: 700px) {
+  .wrapped-story {
+    padding: 8px;
+  }
+  .wrapped-slide {
+    padding: 8px;
+  }
+  .wrapped-ranking {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .wrapped-ranking > .wrapped-cover-large {
+    width: 140px;
+    height: 140px;
+  }
+  .wrapped-ranking > .wrapped-rows {
+    flex: none;
+    width: 100%;
+  }
+  .wrapped-months {
+    gap: 4px;
+  }
+  .wrapped-month {
+    font-size: 10px;
+  }
 }

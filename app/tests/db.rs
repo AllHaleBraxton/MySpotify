@@ -9,7 +9,7 @@ use app::server::db::{
     plays::{self, Poll},
     repair,
     stats::{self, Listener},
-    users,
+    users::{self, Merge},
 };
 use chrono::Duration;
 use common::{TestResult, album, artist, play, small_catalog, time, track, user};
@@ -544,5 +544,51 @@ async fn instance_data_has_one_row(pool: PgPool) -> TestResult {
 
     assert_eq!(instance::jwt_key(&pool, "first").await?, "first");
     assert_eq!(instance::jwt_key(&pool, "second").await?, "first");
+    Ok(())
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn merging_accounts_keeps_every_play_once(pool: PgPool) -> TestResult {
+    let mut conn = pool.acquire().await?;
+    let [t1, t2, _] = small_catalog(&mut conn).await?;
+    let (ann, old) = (user(&pool, "ann").await?, user(&pool, "old").await?);
+    let bob = user(&pool, "bob").await?;
+    let at = time("2024-05-01T10:00:00Z")?;
+    let earlier = at - Duration::days(900);
+    let all = [
+        play(ann, &t1, at),
+        play(old, &t1, at),
+        play(old, &t2, at),
+        play(old, &t1, earlier),
+        play(bob, &t1, at),
+    ];
+    plays::insert(&mut conn, &all).await?;
+    users::set_public_token(&pool, old, Some("shared-link")).await?;
+    users::blacklist_artist(&mut conn, old, "a1").await?;
+
+    // An import may still be adding plays.
+    let job = import_jobs::create(&pool, bob, ImportKind::MongoDb, 1, &[]).await?;
+    let merge = users::merge(&mut conn, old, ann).await?;
+    assert_eq!(merge, Merge::ImportRunning);
+    let job = job.ok_or("no job")?;
+    import_jobs::change_status(&pool, job, ImportStatus::Progress, ImportStatus::Success).await?;
+
+    let merge = users::merge(&mut conn, old, ann).await?;
+    assert_eq!(merge, Merge::Done { moved: 2 });
+    assert_eq!(users::get(&pool, old).await?, None);
+    let user = users::get(&pool, ann).await?.ok_or("ann is gone")?;
+    assert_eq!(user.first_listened_at, Some(earlier));
+    assert_eq!(user.public_token.as_deref(), Some("shared-link"));
+    assert_eq!(user.settings.blacklisted_artists, ["a1"]);
+    let count = |sql: &'static str| sqlx::query_scalar::<_, i64>(sql).bind(ann).fetch_one(&pool);
+    let plays = "SELECT count(*) FROM plays WHERE user_id = $1";
+    assert_eq!(count(plays).await?, 3);
+    // Hidden like the plays that were moved, bob's is not.
+    let shown = "SELECT count(*) FROM plays
+                 WHERE NOT blacklisted_by_artist AND (user_id = $1 OR user_id <> $1)";
+    assert_eq!(count(shown).await?, 1);
+
+    let again = users::merge(&mut conn, old, ann).await?;
+    assert_eq!(again, Merge::NotFound);
     Ok(())
 }

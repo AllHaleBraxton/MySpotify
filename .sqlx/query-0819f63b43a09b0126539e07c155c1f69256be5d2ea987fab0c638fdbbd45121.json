@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM import_jobs\n             WHERE status = 'progress' AND (user_id = $1 OR user_id = $2 OR kind = 'mongodb')\n           ) AS \"running!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "running!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0819f63b43a09b0126539e07c155c1f69256be5d2ea987fab0c638fdbbd45121"
+}

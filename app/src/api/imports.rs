@@ -3,7 +3,7 @@
 //! application to `/import/mongodb`.
 
 use leptos::{prelude::*, server_fn::codec::Json};
-use shared::import::ImportJob;
+use shared::import::{ImportJob, UnknownAccounts};
 use uuid::Uuid;
 
 use super::Answer;
@@ -48,11 +48,14 @@ pub async fn remove_import(job_id: Uuid) -> Answer<()> {
 /// Imports the database of the original application. The connection string is
 /// used once: it is not stored, logged or returned.
 #[server(input = Json)]
-pub async fn import_from_mongodb(connection_string: String) -> Answer<Uuid> {
+pub async fn import_from_mongodb(
+    connection_string: String,
+    unknown: UnknownAccounts,
+) -> Answer<Uuid> {
     let connection_string = Secret::new(connection_string);
     answer(async |call| {
         let admin = call.admin().await?;
-        import_mongo::start_from_database(&call.state, admin.id, connection_string).await
+        import_mongo::start_from_database(&call.state, admin.id, connection_string, unknown).await
     })
     .await
 }

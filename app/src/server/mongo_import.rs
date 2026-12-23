@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use shared::{
     catalog::{Album, Artist, Image, Track},
+    import::UnknownAccounts,
     user::{DarkMode, Metric, StatsPeriod},
 };
 use sqlx::PgPool;
@@ -41,6 +42,10 @@ pub enum ImportError {
     NotYourSpotify,
     #[error("update the old application to 1.20.1 and start it once before importing")]
     OutdatedSource,
+    #[error("an account has a Spotify id that is not known here")]
+    UnknownAccount,
+    #[error("more than one account could go into the admin's")]
+    SeveralAccounts,
     // As above: driver messages are not repeated.
     #[error("cannot read from MongoDB")]
     Database(#[from] mongodb::error::Error),
@@ -68,10 +73,60 @@ pub struct Report {
     pub skipped: u64,
 }
 
+/// An old account whose data goes into one with another Spotify id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redirect {
+    from_spotify_id: String,
+    to_spotify_id: String,
+}
+
+/// Decides where accounts go that nobody here has the Spotify id of. Spotify can
+/// change the id of a user, so they may still be the same person.
+pub async fn match_accounts(
+    source: &Source,
+    target: &PgPool,
+    admin_id: Uuid,
+    unknown_accounts: UnknownAccounts,
+) -> Result<Option<Redirect>, ImportError> {
+    if unknown_accounts == UnknownAccounts::Create {
+        return Ok(None);
+    }
+    let admin = users::get(target, admin_id)
+        .await?
+        .ok_or(ImportError::UnknownAccount)?;
+    let mut unknown = Vec::new();
+    let mut has_admin = false;
+    let mut batches = source.read("users", USERS_BATCH).await?;
+    while let Some(batch) = batches.next().await? {
+        for user in batch.iter().filter_map(OldUser::read) {
+            has_admin |= user.spotify_id == admin.spotify_id;
+            let known = users::id_by_spotify_id(target, &user.spotify_id).await?;
+            if known.is_none() {
+                unknown.push(user.spotify_id);
+            }
+        }
+    }
+    let Some(from_spotify_id) = unknown.pop() else {
+        return Ok(None);
+    };
+    if unknown_accounts == UnknownAccounts::Refuse {
+        return Err(ImportError::UnknownAccount);
+    }
+    // Never mixes the plays of two people.
+    if has_admin || !unknown.is_empty() {
+        return Err(ImportError::SeveralAccounts);
+    }
+    Ok(Some(Redirect {
+        from_spotify_id,
+        to_spotify_id: admin.spotify_id,
+    }))
+}
+
 /// Calls `on_progress` after every batch.
 pub async fn run(
     source: &Source,
     target: &PgPool,
+    redirect: Option<Redirect>,
     on_progress: impl Fn(Progress),
 ) -> Result<Report, ImportError> {
     source.check().await?;
@@ -82,6 +137,7 @@ pub async fn run(
     let mut import = Import {
         source,
         target,
+        redirect,
         on_progress,
         total,
         current: 0,
@@ -100,6 +156,7 @@ pub async fn run(
 struct Import<'a, F> {
     source: &'a Source,
     target: &'a PgPool,
+    redirect: Option<Redirect>,
     on_progress: F,
     total: u64,
     current: u64,
@@ -129,7 +186,12 @@ impl<F: Fn(Progress)> Import<'_, F> {
         let mut ids = HashMap::new();
         let mut batches = self.source.read("users", USERS_BATCH).await?;
         while let Some(batch) = batches.next().await? {
-            for user in self.map_all(&batch, OldUser::read) {
+            for mut user in self.map_all(&batch, OldUser::read) {
+                if let Some(redirect) = &self.redirect
+                    && redirect.from_spotify_id == user.spotify_id
+                {
+                    user.spotify_id = redirect.to_spotify_id.clone();
+                }
                 ids.insert(user.id, self.store_user(user).await?);
             }
             self.advance(batch.len());

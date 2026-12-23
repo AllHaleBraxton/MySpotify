@@ -2,7 +2,7 @@
 //! holding all files in memory.
 
 use serde::Deserialize;
-use shared::import::ImportKind;
+use shared::import::{ImportKind, UnknownAccounts};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{FileList, FormData, HtmlInputElement, RequestInit, Response};
@@ -17,12 +17,23 @@ pub fn names(input: &HtmlInputElement) -> Vec<String> {
     files.map(|file| file.name()).collect()
 }
 
-pub async fn send(kind: ImportKind, files: &FileList) -> Answer<()> {
-    let (status, body) = post(kind, files).await.map_err(|_| ApiError::Unreachable)?;
+/// `unknown` is only for backups.
+pub async fn send(
+    kind: ImportKind,
+    files: &FileList,
+    unknown: Option<UnknownAccounts>,
+) -> Answer<()> {
+    let path = match unknown {
+        Some(unknown) => format!("/import/{kind}?unknown={unknown}"),
+        None => format!("/import/{kind}"),
+    };
+    let (status, body) = post(&path, files)
+        .await
+        .map_err(|_| ApiError::Unreachable)?;
     read(status, &body)
 }
 
-async fn post(kind: ImportKind, files: &FileList) -> Result<(u16, String), JsValue> {
+async fn post(path: &str, files: &FileList) -> Result<(u16, String), JsValue> {
     let form = FormData::new()?;
     for file in (0..files.length()).filter_map(|index| files.item(index)) {
         form.append_with_blob_and_filename("imports", &file, &file.name())?;
@@ -31,7 +42,7 @@ async fn post(kind: ImportKind, files: &FileList) -> Result<(u16, String), JsVal
     request.set_method("POST");
     request.set_body(&form);
     let window = web_sys::window().ok_or(JsValue::NULL)?;
-    let response = window.fetch_with_str_and_init(&format!("/import/{kind}"), &request);
+    let response = window.fetch_with_str_and_init(path, &request);
     let response: Response = JsFuture::from(response).await?.dyn_into()?;
     let body = JsFuture::from(response.text()?).await?;
     Ok((response.status(), body.as_string().unwrap_or_default()))
@@ -53,6 +64,8 @@ fn read(status: u16, body: &str) -> Answer<()> {
         Some("BACKUP_UNREADABLE") => ApiError::UnreadableBackup,
         Some("BACKUP_NOT_YOUR_SPOTIFY") => ApiError::NotYourSpotify,
         Some("BACKUP_OUTDATED") => ApiError::OutdatedMongoData,
+        Some("BACKUP_UNKNOWN_ACCOUNT") => ApiError::UnknownAccount,
+        Some("BACKUP_SEVERAL_ACCOUNTS") => ApiError::SeveralAccounts,
         Some("NOT_ADMIN") => ApiError::NotAdmin,
         Some("NOT_LOGGED") => ApiError::NotLogged,
         _ if status == 400 || status == 413 => ApiError::Malformed,
@@ -74,6 +87,8 @@ mod tests {
             ApiError::UnreadableBackup,
             ApiError::NotYourSpotify,
             ApiError::OutdatedMongoData,
+            ApiError::UnknownAccount,
+            ApiError::SeveralAccounts,
             ApiError::NotAdmin,
             ApiError::NotLogged,
             ApiError::Malformed,

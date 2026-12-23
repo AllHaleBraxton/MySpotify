@@ -86,7 +86,7 @@ fn differences(at: &str, expected: &Value, actual: &Value, found: &mut Vec<Strin
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn answers_like_the_original(pool: PgPool) -> TestResult {
     let source = Backup::of_dataset()?.open().await?;
-    mongo_import::run(&source.source, &pool, |_| ()).await?;
+    mongo_import::run(&source.source, &pool, None, |_| ()).await?;
     let server = Server::start(&pool).await?;
 
     let recorded: Vec<Value> = serde_json::from_str(include_str!("golden/rest.json"))?;

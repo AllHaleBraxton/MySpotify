@@ -9,6 +9,7 @@ mod playlists;
 mod session;
 mod shortcuts;
 mod snapshot;
+mod updates;
 
 use leptos::{prelude::*, task::spawn_local};
 use shared::{import::ImportJob, playlist::Playlist, user::Account, user::GlobalPreferences};
@@ -35,6 +36,8 @@ pub struct State {
     pub accounts: RwSignal<Vec<Account>>,
     pub preferences: RwSignal<GlobalPreferences>,
     pub interval: RwSignal<IntervalChoice>,
+    /// Counts up when an open page should show newer plays.
+    updates: RwSignal<u32>,
     /// Decides whether the menu shows Wrapped.
     pub wrapped_year: RwSignal<Option<i32>>,
     pub message: RwSignal<Option<Message>>,
@@ -58,6 +61,7 @@ impl State {
             accounts: RwSignal::new(snapshot.accounts),
             preferences: RwSignal::new(snapshot.preferences),
             interval: RwSignal::new(snapshot.interval),
+            updates: RwSignal::new(0),
             wrapped_year: RwSignal::new(snapshot.wrapped_year),
             message: RwSignal::new(None),
             imports: RwSignal::new(None),

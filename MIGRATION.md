@@ -101,7 +101,7 @@ does not sync to Google Drive.
 
 | Part | Where |
 |---|---|
-| Schema | `migrations/0001_schema.sql`, `migrations/0002_time_bucket.sql`, `migrations/0003_unknown_accounts.sql` |
+| Schema | `migrations/0001_schema.sql`, `migrations/0002_time_bucket.sql`, `migrations/0003_unknown_accounts.sql`, `migrations/0004_session_version.sql` |
 | Models used by server and browser | `shared/src/`. Spotify tokens are not among them |
 | Queries | `app/src/server/db/`, checked against the schema at compile time |
 | MongoDB import | `app/src/server/mongo_source.rs` (database or backup), `mongo_archive.rs` (the backup file) and `mongo_import.rs` (the mapping) |
@@ -209,6 +209,19 @@ Differences from the original on purpose:
   waiting. Imports do wait.
 - A failed poll is not repeated ten times. The next round covers the same time again.
 - An import from a running MongoDB has no files, so it cannot be retried: start it again.
+- Pages start with "This month". The original started with "Today".
+- A login lasts 30 days instead of one hour, also when the browser is closed, and is renewed while the app is
+  used. After 90 days one has to log in again, unless `COOKIE_VALIDITY_MS` is longer. "Log out everywhere" in
+  the settings ends all logins of a user: each session holds the `session_version` of its user.
+- When a login fails or is cancelled at Spotify, the login page says so. The original showed an error as JSON.
+- A play that Spotify reports twice in one answer is stored once. The original deleted the second one at its
+  next start.
+- The repair at the start uses the Spotify login of any user that works, admins first.
+- An import of account data skips names that Spotify refuses to search for, unless it refuses many in a row.
+- Open pages show newer plays when someone comes back to them, and every ten minutes, while they are scrolled
+  to the top.
+- The Docker image uses the memory allocator jemalloc, set by `LD_PRELOAD` and `MALLOC_CONF`. The default one
+  kept about 130 MB after many requests, jemalloc keeps about 20 MB.
 - The log has the original's messages about each round of polling, but counts new plays instead of stored
   tracks, albums and artists. Imports write their progress every ten seconds, not for every track.
 - The release check looks at this repository instead of the original. It finds nothing while the repository is
@@ -534,7 +547,7 @@ There are **no incoming webhooks**.
 
 | Variable | Here |
 |---|---|
-| `SPOTIFY_PUBLIC`, `SPOTIFY_SECRET`, `TIMEZONE`, `LOG_LEVEL`, `COOKIE_VALIDITY_MS`, `MAX_IMPORT_CACHE_SIZE`, `PROMETHEUS_USERNAME`, `PROMETHEUS_PASSWORD`, `FRAME_ANCESTORS`, `PORT`, `OFFLINE_DEV_ID` | Same as in the original |
+| `SPOTIFY_PUBLIC`, `SPOTIFY_SECRET`, `TIMEZONE`, `LOG_LEVEL`, `COOKIE_VALIDITY_MS`, `MAX_IMPORT_CACHE_SIZE`, `PROMETHEUS_USERNAME`, `PROMETHEUS_PASSWORD`, `FRAME_ANCESTORS`, `PORT`, `OFFLINE_DEV_ID` | Same as in the original, but `COOKIE_VALIDITY_MS` is `30d` unless it is set |
 | `API_ENDPOINT`, `CLIENT_ENDPOINT` | Replaced by `PUBLIC_URL`, because UI and server share an origin. Without a path. The redirect URL in the Spotify dashboard must become `<PUBLIC_URL>/oauth/spotify/callback` |
 | `MONGO_ENDPOINT` | Replaced by `DATABASE_URL`. The MongoDB import takes a backup file or a connection string from the form |
 | `IMPORT_DIR` | New. Folder for uploaded import files, default `./data/imports` |

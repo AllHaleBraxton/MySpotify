@@ -1,7 +1,10 @@
 //! Logging in and out.
 
 use leptos::{prelude::*, task::spawn_local};
-use leptos_router::{components::Redirect, hooks::use_navigate};
+use leptos_router::{
+    components::Redirect,
+    hooks::{use_navigate, use_query_map},
+};
 
 use crate::{
     api::account,
@@ -16,10 +19,15 @@ const SPOTIFY_LOGIN: &str = "/oauth/spotify";
 pub fn Login() -> impl IntoView {
     let state = state();
     let remember = RwSignal::new(false);
+    // The server adds this when somebody comes back from Spotify without a login.
+    let failed = use_query_map().with_untracked(|query| query.get("failed").is_some());
     Effect::new(move |_| {
         if state.user.read_untracked().is_none() && storage::remembers_login() {
             remember.set(true);
-            let _ = window().location().set_href(SPOTIFY_LOGIN);
+            // Or "Cancel" would lead straight back to Spotify.
+            if !failed {
+                let _ = window().location().set_href(SPOTIFY_LOGIN);
+            }
         }
     });
     let set_remember = move |checked| {
@@ -35,6 +43,14 @@ pub fn Login() -> impl IntoView {
             <span class="text text-big account-welcome">
                 "To access your personal dashboard, please login with your account"
             </span>
+            {failed
+                .then(|| {
+                    view! {
+                        <p class="text text-normal account-failed" role="alert">
+                            "The login was not completed. Please try again."
+                        </p>
+                    }
+                })}
             <div>
                 <a class="account-link" href=SPOTIFY_LOGIN rel="external">
                     "Login"

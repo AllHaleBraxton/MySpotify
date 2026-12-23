@@ -1098,6 +1098,10 @@ h6 {
   margin-bottom: 16px;
   text-align: center;
 }
+.account-failed {
+  margin: 0 0 16px;
+  text-align: center;
+}
 .account-link {
   display: flex;
   align-items: center;

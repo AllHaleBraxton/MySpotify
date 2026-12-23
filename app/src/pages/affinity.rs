@@ -15,9 +15,7 @@ use crate::{
         TrackMenu,
     },
     state::{IntervalChoice, PlaylistDraft, State, state},
-    ui::{
-        Checkbox, Hint, Icon, IconSize, IdealImage, Loaded, Select, Spinner, Svg, dates, fetched,
-    },
+    ui::{Checkbox, Hint, Icon, IconSize, IdealImage, Loaded, Select, Spinner, Svg, fetched},
 };
 
 /// Fields of the interval start with this, not to be mixed up with the one of
@@ -173,7 +171,7 @@ impl Request {
 
 fn request_in_address(state: State) -> Memo<Request> {
     let (params, query) = (use_params_map(), use_query_map());
-    let now = StoredValue::new(dates::now());
+    let now = state.now();
     Memo::new(move |_| {
         let query = query.read();
         let ids = query.get("ids").unwrap_or_default();
@@ -195,7 +193,7 @@ fn request_in_address(state: State) -> Memo<Request> {
         let mode = params.read().get("mode");
         Request {
             user_ids,
-            interval: choice.resolve(now.get_value(), first).interval,
+            interval: choice.resolve(now.get(), first).interval,
             mode: mode
                 .and_then(|mode| mode.parse().ok())
                 .unwrap_or(AffinityMode::Minima),

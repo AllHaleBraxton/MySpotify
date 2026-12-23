@@ -7,6 +7,7 @@ use std::{
 };
 
 use chrono::{DateTime, Duration as Span, Utc};
+use reqwest::StatusCode;
 use shared::{
     catalog::Track,
     import::{ImportJob, ImportKind, ImportStatus},
@@ -39,6 +40,8 @@ const ITEMS_BATCH: usize = 200;
 const SAME_PLAY: Span = Span::seconds(60);
 const ATTEMPTS: u32 = 10;
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// If Spotify refuses this many searches in a row, the names are not the reason.
+const MAX_REFUSED: u32 = 20;
 /// Long imports show their progress in the log, without filling it.
 const LOG_EVERY: Duration = Duration::from_secs(10);
 
@@ -285,6 +288,7 @@ async fn import(
 ) -> Result<(), JobError> {
     let mut import = Import {
         known: HashMap::new(),
+        refused: 0,
         state,
         user_id,
         job_id,
@@ -299,6 +303,8 @@ struct Import {
     job_id: Uuid,
     /// Tracks by how the files name them. `None` for those Spotify lacks.
     known: HashMap<Wanted, Option<Track>>,
+    /// How many of the last searches Spotify refused.
+    refused: u32,
     last_logged: Instant,
 }
 
@@ -364,7 +370,7 @@ impl Import {
         Ok(patiently(|| client.track(id)).await?)
     }
 
-    async fn search(&self, track: &str, artist: &str) -> Result<Option<Track>, JobError> {
+    async fn search(&mut self, track: &str, artist: &str) -> Result<Option<Track>, JobError> {
         let client = self.state.spotify.as_user(&self.state.db, self.user_id);
         let names = [
             (without_accents(track), without_accents(artist)),
@@ -374,7 +380,20 @@ impl Import {
             ),
         ];
         for (track, artist) in &names {
-            let found = patiently(|| client.search(track, artist)).await?;
+            let found = match patiently(|| client.search(track, artist)).await {
+                Err(SpotifyError::Refused { status, .. })
+                    if status == StatusCode::BAD_REQUEST && self.refused < MAX_REFUSED =>
+                {
+                    self.refused += 1;
+                    tracing::warn!(job_id = %self.job_id, "Spotify refused to search for a track");
+                    None
+                }
+                found => {
+                    let found = found?;
+                    self.refused = 0;
+                    found
+                }
+            };
             if found.is_some() || names[0] == names[1] {
                 return Ok(found);
             }
@@ -437,7 +456,6 @@ where
 mod tests {
     use std::cell::Cell;
 
-    use reqwest::StatusCode;
     use tokio::time::Instant;
 
     use super::*;

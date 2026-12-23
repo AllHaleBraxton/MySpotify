@@ -313,6 +313,25 @@ pub async fn forget_tokens(
     Ok(())
 }
 
+/// Sessions of the user are valid only if they have this version. `None` when
+/// there is no such user.
+pub async fn session_version(db: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<Option<i32>> {
+    sqlx::query_scalar!("SELECT session_version FROM users WHERE id = $1", id)
+        .fetch_optional(db)
+        .await
+}
+
+/// Ends all sessions of the user, on every device.
+pub async fn end_sessions(db: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE users SET session_version = session_version + 1 WHERE id = $1",
+        id
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Merge {
     Done {

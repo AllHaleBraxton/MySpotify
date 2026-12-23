@@ -92,6 +92,28 @@ async fn polls_new_plays(pool: PgPool) -> TestResult {
     Ok(())
 }
 
+// Bug: the original also stored both, until its next start.
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn counts_a_play_once_that_spotify_reports_twice(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let now = Utc::now();
+    let ago = |seconds| now - Duration::seconds(seconds);
+    let plays = [
+        ("atrack1", ago(300)),
+        ("btrack1", ago(299)),
+        ("atrack1", ago(290)),
+        ("atrack1", ago(60)),
+    ];
+    server.spotify.plan(RECENT, recently_played(&plays));
+    assert_eq!(poller::poll_user(&server.state, ann.id).await?, 3);
+    assert_eq!(
+        played_ids(&pool, ann.id).await?,
+        ["atrack1", "btrack1", "atrack1"]
+    );
+    Ok(())
+}
+
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn one_failed_poll_does_not_hold_up_others(pool: PgPool) -> TestResult {
     let server = Server::start(&pool).await?;
@@ -194,6 +216,33 @@ async fn imports_account_data_through_the_search(pool: PgPool) -> TestResult {
             "q=track%3AHalo++artist%3ABeyonce&type=track&limit=10",
         ]
     );
+    Ok(())
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn imports_skip_names_that_spotify_refuses(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let item = |name: String| json!({ "endTime": "2021-03-04 17:05", "artistName": "A", "trackName": name, "msPlayed": 60_000 });
+    let refuse = |times| {
+        for _ in 0..times {
+            let answer = Answer::new(400, json!({ "error": { "message": "Bad request" } }));
+            server.spotify.plan("GET /v1/search", answer);
+        }
+    };
+    refuse(1);
+    let file = json!([item("Odd".to_owned()), item("Usual".to_owned())]);
+    ann.upload("privacy", &[&file.to_string()]).await?;
+    assert_eq!(ann.finished_import().await?.status, ImportStatus::Success);
+    assert_eq!(played_ids(&pool, ann.id).await?, ["foundtrack1"]);
+
+    // When nothing can be found, the names are not the reason.
+    refuse(21);
+    let file: Vec<_> = (0..30)
+        .map(|number| item(format!("Song {number}")))
+        .collect();
+    ann.upload("privacy", &[&json!(file).to_string()]).await?;
+    assert_eq!(ann.finished_import().await?.status, ImportStatus::Failure);
     Ok(())
 }
 
@@ -504,6 +553,12 @@ async fn repairs_data_at_the_start(pool: PgPool) -> TestResult {
     plays::insert(&mut conn, &[lost, repeated]).await?;
     // The tests share a few connections, so none is held while others are needed.
     drop(conn);
+
+    // The login of the admin has ended, the one of Bob works.
+    server.user("bob").await?;
+    let tokens = users::tokens(&pool, ann.id).await?.ok_or("no user")?;
+    let refresh_token = tokens.refresh_token.ok_or("no token")?;
+    users::forget_tokens(&pool, ann.id, &refresh_token).await?;
 
     // A passing problem does not matter.
     server

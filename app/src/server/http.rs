@@ -27,6 +27,7 @@ use tower_http::{
 use tracing::Level;
 
 use super::{
+    auth,
     config::AllowedOrigins,
     metrics::measure,
     negotiation::{self, SHARED_ROUTES},
@@ -78,6 +79,7 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::import::router())
         .merge(routes::metrics::router())
         .merge(pages)
+        .layer(from_fn_with_state(state.clone(), auth::keep_logged_in))
         .layer(CompressionLayer::new())
         .layer(from_fn(security_headers))
         .layer(from_fn_with_state(state.clone(), measure))
@@ -174,10 +176,8 @@ fn reload_source(options: &LeptosOptions) -> Option<String> {
 async fn security_headers(request: Request, next: Next) -> Response {
     let is_code = request.uri().path().starts_with("/pkg/");
     let mut response = next.run(request).await;
+    let is_page = auth::is_page(&response);
     let headers = response.headers_mut();
-    let is_page = headers
-        .get(header::CONTENT_TYPE)
-        .is_some_and(|value| value.as_bytes().starts_with(b"text/html"));
     if is_page {
         // Proxies such as Cloudflare rewrite scripts in pages, and the policy
         // then blocks them. "no-transform" forbids that.

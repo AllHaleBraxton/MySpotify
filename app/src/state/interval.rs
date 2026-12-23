@@ -26,6 +26,13 @@ pub struct ResolvedInterval {
     pub split: TimeSplit,
 }
 
+/// What every visit starts with, unless the address says otherwise.
+impl Default for IntervalChoice {
+    fn default() -> Self {
+        Self::ThisMonth
+    }
+}
+
 impl IntervalChoice {
     /// The ones with a name.
     pub const NAMED: [Self; 5] = [
@@ -106,7 +113,7 @@ impl IntervalChoice {
     }
 
     /// Also reads the links of the original application. Anything unknown
-    /// means today.
+    /// means the default.
     pub fn from_query(prefix: &str, query: impl Fn(&str) -> Option<String>) -> Self {
         let field = |name: &str| query(&format!("{prefix}{name}"));
         if field("type").as_deref() == Some("custom") {
@@ -121,7 +128,7 @@ impl IntervalChoice {
         Self::NAMED
             .into_iter()
             .find(|choice| Some(choice.name()) == name.as_deref())
-            .unwrap_or(Self::Today)
+            .unwrap_or_default()
     }
 }
 
@@ -159,17 +166,30 @@ impl State {
         self.user.read().as_ref()?.first_listened_at
     }
 
+    /// The local time when the page was opened, last updated, or got another
+    /// interval.
+    pub fn now(self) -> Memo<NaiveDateTime> {
+        Memo::new(move |_| {
+            self.updates.track();
+            self.interval.track();
+            Local::now().naive_local()
+        })
+    }
+
     /// The chosen interval with its dates. Only the browser asks for them,
     /// because they depend on its time zone.
     pub fn resolved_interval(self) -> Memo<ResolvedInterval> {
-        let now = Local::now().naive_local();
-        Memo::new(move |_| self.interval.get().resolve(now, self.first_listened_at()))
+        let now = self.now();
+        Memo::new(move |_| {
+            let choice = self.interval.get();
+            choice.resolve(now.get(), self.first_listened_at())
+        })
     }
 
     /// Everything the user ever played.
     pub fn whole_history(self) -> Memo<ResolvedInterval> {
-        let now = Local::now().naive_local();
-        Memo::new(move |_| IntervalChoice::All.resolve(now, self.first_listened_at()))
+        let now = self.now();
+        Memo::new(move |_| IntervalChoice::All.resolve(now.get(), self.first_listened_at()))
     }
 }
 
@@ -201,12 +221,12 @@ mod tests {
         // Another prefix belongs to something else.
         assert_eq!(
             read(&IntervalChoice::All.to_query("c")),
-            IntervalChoice::Today
+            IntervalChoice::ThisMonth
         );
     }
 
     #[test]
-    fn unusable_links_mean_today() {
+    fn unusable_links_mean_this_month() {
         let custom = |start: &str, end: &str| {
             read(&[
                 ("gtype".to_owned(), "custom".to_owned()),
@@ -214,11 +234,11 @@ mod tests {
                 ("gend".to_owned(), end.to_owned()),
             ])
         };
-        assert_eq!(custom("yesterday", "today"), IntervalChoice::Today);
+        assert_eq!(custom("yesterday", "today"), IntervalChoice::ThisMonth);
         // Ends before it starts.
         assert_eq!(
             custom("2025-01-02T00:00:00Z", "2025-01-01T00:00:00Z"),
-            IntervalChoice::Today
+            IntervalChoice::ThisMonth
         );
         assert!(matches!(
             custom(

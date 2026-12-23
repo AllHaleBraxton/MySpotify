@@ -7,14 +7,14 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::get,
 };
-use axum_extra::extract::CookieJar;
+use axum_extra::extract::{CookieJar, cookie::Cookie};
 use subtle::ConstantTimeEq;
 
 use super::params::Params;
 use crate::{
     api::ApiError,
     server::{
-        auth::{cookie, expired_cookie, session_cookie},
+        auth::{cookie, expired_cookie, new_session},
         db::{instance, users},
         secret::Secret,
         state::AppState,
@@ -35,8 +35,7 @@ async fn leave_for_spotify(
     cookies: CookieJar,
 ) -> Result<Response, ApiError> {
     if let Some(user_id) = state.config.offline_user {
-        let session = state.sessions.issue(user_id).map_err(cannot_sign)?;
-        let cookies = cookies.add(session_cookie(&state, &session));
+        let cookies = cookies.add(new_session(&state, user_id).await?);
         return Ok((StatusCode::NO_CONTENT, cookies).into_response());
     }
     let expected = Secret::random();
@@ -50,32 +49,44 @@ async fn return_from_spotify(
     State(state): State<AppState>,
     params: Params,
     cookies: CookieJar,
-) -> Result<Response, ApiError> {
-    let (Some(code), Some(given_state)) = (params.get("code"), params.get("state")) else {
-        return Err(ApiError::Malformed);
-    };
-    let expected = cookies.get(STATE_COOKIE).map(|cookie| cookie.value());
-    let same_browser =
-        expected.is_some_and(|expected| expected.as_bytes().ct_eq(given_state.as_bytes()).into());
-    let login = if same_browser {
-        login(&state, &Secret::new(code)).await
-    } else {
-        tracing::warn!("a login came back to another browser than it started in, or twice");
-        Err(ApiError::Malformed)
+) -> Response {
+    let login = match (params.get("code"), params.get("state")) {
+        (Some(code), Some(given)) if started_here(&cookies, given) => {
+            login(&state, &Secret::new(code)).await
+        }
+        (Some(_), Some(_)) => {
+            tracing::warn!("a login came back to another browser than it started in, or twice");
+            Err(ApiError::Malformed)
+        }
+        // For example because the user pressed "Cancel"
+        _ => {
+            tracing::info!("a login was not completed at Spotify");
+            Err(ApiError::Malformed)
+        }
     };
 
     let cookies = cookies.add(expired_cookie(STATE_COOKIE));
     let (cookies, path) = match login {
-        Ok(Some(session)) => (cookies.add(session_cookie(&state, &session)), "/"),
+        Ok(Some(session)) => (cookies.add(session), "/"),
         Ok(None) => (cookies, "/registrations-disabled"),
-        Err(_) => (cookies, "/"),
+        Err(_) => (cookies, "/login?failed=true"),
     };
     let target = format!("{}{path}", state.config.public_url);
-    Ok((cookies, Redirect::to(&target)).into_response())
+    (cookies, Redirect::to(&target)).into_response()
+}
+
+fn started_here(cookies: &CookieJar, given_state: &str) -> bool {
+    cookies.get(STATE_COOKIE).is_some_and(|expected| {
+        expected
+            .value()
+            .as_bytes()
+            .ct_eq(given_state.as_bytes())
+            .into()
+    })
 }
 
 /// `None` when the user is new and registrations are off.
-async fn login(state: &AppState, code: &Secret) -> Result<Option<Secret>, ApiError> {
+async fn login(state: &AppState, code: &Secret) -> Result<Option<Cookie<'static>>, ApiError> {
     let tokens = state.spotify.exchange_code(code).await?;
     let profile = state.spotify.profile(&tokens.access).await?;
     let user_id = match users::id_by_spotify_id(&state.db, &profile.id).await? {
@@ -94,10 +105,5 @@ async fn login(state: &AppState, code: &Secret) -> Result<Option<Secret>, ApiErr
         tokens.expires_at,
     )
     .await?;
-    state.sessions.issue(user_id).map(Some).map_err(cannot_sign)
-}
-
-fn cannot_sign(error: jsonwebtoken::errors::Error) -> ApiError {
-    tracing::error!(%error, "cannot sign a session");
-    ApiError::Internal
+    new_session(state, user_id).await.map(Some)
 }

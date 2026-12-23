@@ -75,6 +75,7 @@ pub fn App() -> impl IntoView {
         snapshot
     });
     let state = State::provide(snapshot.into_inner());
+    state.update_open_pages();
 
     view! {
         <Body {..} class=move || state.theme().class() />

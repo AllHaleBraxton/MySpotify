@@ -30,7 +30,7 @@ impl Default for Snapshot {
                 allow_registrations: true,
                 allow_affinity: true,
             },
-            interval: IntervalChoice::Today,
+            interval: IntervalChoice::default(),
             wrapped_year: None,
         }
     }

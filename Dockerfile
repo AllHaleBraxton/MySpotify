@@ -31,9 +31,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp -r target/site /out/site
 
 FROM debian:bookworm-slim
-# Certificates for the HTTPS requests to Spotify and GitHub
+# Certificates for the HTTPS requests to Spotify and GitHub, and a memory
+# allocator that gives memory back after use
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libjemalloc2 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --user-group --no-create-home your_spotify \
     && install -d -o your_spotify -g your_spotify /data/imports
@@ -46,7 +47,9 @@ ENV LEPTOS_OUTPUT_NAME=your_spotify \
     LEPTOS_SITE_PKG_DIR=pkg \
     LEPTOS_SITE_ADDR=0.0.0.0:3000 \
     LEPTOS_ENV=PROD \
-    IMPORT_DIR=/data/imports
+    IMPORT_DIR=/data/imports \
+    LD_PRELOAD=libjemalloc.so.2 \
+    MALLOC_CONF=background_thread:true,dirty_decay_ms:5000,muzzy_decay_ms:5000
 USER your_spotify
 VOLUME /data/imports
 EXPOSE 3000

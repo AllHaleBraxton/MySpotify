@@ -85,8 +85,7 @@ impl Server {
         let id = users::create(db, name, &format!("spotify-{name}")).await?;
         let ends = Utc::now() + chrono::Duration::hours(1);
         users::set_tokens(db, id, "secret-access-0", Some("secret-refresh-0"), ends).await?;
-        let session = self.state.sessions.issue(id)?;
-        let cookie = auth::session_cookie(&self.state, &session);
+        let cookie = auth::new_session(&self.state, id).await?;
         Ok(Visitor {
             server: self,
             id,

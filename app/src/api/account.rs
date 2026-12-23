@@ -36,6 +36,17 @@ pub async fn log_out() -> Answer<()> {
     answer(async |call| call.set_cookie(&expired_cookie(SESSION_COOKIE))).await
 }
 
+/// Ends all sessions of the user, on every device.
+#[server(input = Json)]
+pub async fn log_out_everywhere() -> Answer<()> {
+    answer(async |call| {
+        let user = call.user().await?;
+        users::end_sessions(&call.state.db, user.id).await?;
+        call.set_cookie(&expired_cookie(SESSION_COOKIE))
+    })
+    .await
+}
+
 #[server(input = Json)]
 pub async fn update_settings(update: SettingsUpdate) -> Answer<()> {
     answer(async |call| {

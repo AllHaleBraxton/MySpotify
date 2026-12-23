@@ -7,8 +7,8 @@ use app::{
     api::{
         ApiError,
         account::{
-            BlacklistArtist, ChangeUsername, DeletePublicToken, GeneratePublicToken, LogOut, Me,
-            UnblacklistArtist, UpdateSettings,
+            BlacklistArtist, ChangeUsername, DeletePublicToken, GeneratePublicToken, LogOut,
+            LogOutEverywhere, Me, UnblacklistArtist, UpdateSettings,
         },
         admin::{Accounts, DeleteAccount, MergeAccounts, Preferences, SetAdmin, UpdatePreferences},
         affinity::AffinityTracks,
@@ -17,7 +17,11 @@ use app::{
         playlists::Playlists,
         stats::SongsPer,
     },
-    server::db::{instance, users},
+    server::{
+        db::{instance, users},
+        secret::Secret,
+        session::Sessions,
+    },
 };
 use common::{TestResult, server::Server, spotify::Answer};
 use leptos::server_fn::ServerFn;
@@ -84,6 +88,8 @@ async fn logs_in_through_spotify(pool: PgPool) -> TestResult {
         .find(|cookie| cookie.starts_with("token="))
         .ok_or("no session")?;
     assert!(session.contains("HttpOnly") && session.contains("SameSite=Lax"));
+    // 30 days, also when the browser is closed
+    assert!(session.contains("Max-Age=2592000"), "{session}");
     // The state works only once.
     assert!(cookie(&back, "oauth")?.ends_with('='));
 
@@ -107,15 +113,24 @@ async fn refuses_logins_that_started_elsewhere(pool: PgPool) -> TestResult {
     for (query, cookie) in [
         ("code=secret-code&state=a", ""),
         ("code=secret-code&state=a", "oauth=b"),
+        // Someone pressed "Cancel" at Spotify.
+        ("error=access_denied&state=a", "oauth=a"),
+        ("code=x", ""),
     ] {
         let path = format!("/oauth/spotify/callback?{query}");
         let request = server.get(&path).header(header::COOKIE, cookie);
         let response = request.send().await?;
-        assert_eq!(header(&response, "location"), format!("{}/", server.url));
+        let login = format!("{}/login?failed=true", server.url);
+        assert_eq!(header(&response, "location"), login);
         assert!(!cookies(&response).iter().any(|c| c.starts_with("token=")));
     }
-    let incomplete = server.get("/oauth/spotify/callback?code=x").send().await?;
-    assert_eq!(incomplete.status(), StatusCode::BAD_REQUEST);
+    let page = server
+        .get("/login?failed=true")
+        .send()
+        .await?
+        .text()
+        .await?;
+    assert!(page.contains("The login was not completed"));
     assert!(server.spotify.routes().is_empty());
     Ok(())
 }
@@ -140,8 +155,66 @@ async fn new_users_need_open_registrations(pool: PgPool) -> TestResult {
     let refused = Answer::new(400, json!({ "error": "invalid_grant" }));
     server.spotify.plan("POST /api/token", refused);
     let back = log_in(&server).await?;
-    assert_eq!(header(&back, "location"), format!("{}/", server.url));
+    assert!(header(&back, "location").ends_with("/login?failed=true"));
     assert!(cookie(&back, "token").is_err());
+    Ok(())
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn logs_out_everywhere(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let bob = server.user("bob").await?;
+    // A browser that logged out has only forgotten its own cookie.
+    ann.ask(LogOut {}).await?;
+    assert!(ann.ask(Me { token: None }).await?.is_some());
+
+    let out = server
+        .post(LogOutEverywhere::PATH)
+        .header(header::COOKIE, &ann.cookie)
+        .json(&json!({}))
+        .send()
+        .await?;
+    assert_eq!(cookie(&out, "token")?, "token=");
+    assert_eq!(ann.ask(Me { token: None }).await?, None);
+    assert!(bob.ask(Me { token: None }).await?.is_some());
+    // Logging in again works at once.
+    let mut again = server.stranger();
+    let session = app::server::auth::new_session(&server.state, ann.id).await?;
+    again.cookie = format!("token={}", session.value());
+    assert!(again.ask(Me { token: None }).await?.is_some());
+    Ok(())
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn using_the_app_renews_the_session(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let is_renewed = async |path: &str, session: &str| -> TestResult<bool> {
+        let request = server.get(path).header(header::COOKIE, session);
+        Ok(cookie(&request.send().await?, "token").is_ok())
+    };
+    assert!(!is_renewed("/", &ann.cookie).await?);
+
+    // One with an hour left
+    let key = Secret::new(instance::jwt_key(&pool, "").await?);
+    let short = Sessions::new(&key, chrono::Duration::hours(1))?;
+    let old = format!("token={}", short.issue(ann.id, 0)?.token.expose());
+    assert!(is_renewed("/", &old).await?);
+    let call = server.post(Me::PATH).header(header::COOKIE, &old);
+    let answer = call.json(&Me { token: None }).send().await?;
+    let mut renewed = server.stranger();
+    renewed.cookie = cookie(&answer, "token")?;
+    assert!(renewed.ask(Me { token: None }).await?.is_some());
+    // Caches may keep other files, and "log out" has the last word.
+    assert!(!is_renewed("/robots.txt", &old).await?);
+    let out = server.post(LogOut::PATH).header(header::COOKIE, &old);
+    let out = out.json(&json!({})).send().await?;
+    assert_eq!(cookies(&out).len(), 1);
+    assert_eq!(cookie(&out, "token")?, "token=");
+
+    users::end_sessions(&pool, ann.id).await?;
+    assert!(!is_renewed("/login", &old).await?);
     Ok(())
 }
 
@@ -176,6 +249,7 @@ async fn guards_every_function(pool: PgPool) -> TestResult {
         },
         GeneratePublicToken {},
         DeletePublicToken {},
+        LogOutEverywhere {},
         BlacklistArtist {
             artist_id: "a1".to_owned()
         },

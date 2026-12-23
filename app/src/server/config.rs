@@ -37,6 +37,7 @@ pub struct Config {
     pub timezone: String,
     pub log_level: Level,
     pub port: Option<u16>,
+    /// How long a login lasts without using the app.
     pub session_validity: Duration,
     /// How many Spotify tracks one import remembers.
     pub import_cache_size: usize,
@@ -93,7 +94,7 @@ impl Config {
                     name: "COOKIE_VALIDITY_MS",
                     expected: "a duration such as 1h, 7d or 3600000",
                 })?,
-                None => Duration::hours(1),
+                None => Duration::days(30),
             },
             import_cache_size: parse(
                 "MAX_IMPORT_CACHE_SIZE",
@@ -246,7 +247,7 @@ mod tests {
         assert_eq!(config.public_url, "https://music.test");
         assert!(config.is_https());
         assert_eq!(config.timezone, "Europe/Paris");
-        assert_eq!(config.session_validity, Duration::hours(1));
+        assert_eq!(config.session_validity, Duration::days(30));
         assert_eq!(config.import_dir, PathBuf::from("./data/imports"));
         assert_eq!(config.frame_ancestors, "'none'");
         assert_eq!(

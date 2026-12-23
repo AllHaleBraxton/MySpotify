@@ -86,7 +86,12 @@ pub async fn poll_user(state: &AppState, user_id: Uuid) -> Result<u64, SpotifyEr
             continue;
         };
         let at = played.played_at;
-        if !plays::exists_close_to(&state.db, user_id, &track.id, at, SAME_PLAY).await? {
+        let repeated = new_plays.iter().any(|play: &NewPlay| {
+            play.track_id == track.id && (play.played_at - at).abs() < SAME_PLAY
+        });
+        if !repeated
+            && !plays::exists_close_to(&state.db, user_id, &track.id, at, SAME_PLAY).await?
+        {
             new_plays.push(NewPlay::of(user_id, &track, at));
             tracks.push(track);
         }

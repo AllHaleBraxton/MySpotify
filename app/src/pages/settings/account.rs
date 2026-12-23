@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use leptos_router::hooks::use_navigate;
 use shared::user::DarkMode;
 
 use super::{Line, Page, import::Importer};
@@ -6,7 +7,7 @@ use crate::{
     api::account,
     components::Card,
     state::state,
-    ui::{Select, copy, fetched},
+    ui::{Select, copy, fetched, storage},
 };
 
 #[component]
@@ -16,7 +17,7 @@ pub fn AccountSettings() -> impl IntoView {
         own.then(|| view! { <AccountInfos /> }.into_any()),
         own.then(|| view! { <SpotifyAccount /> }.into_any()),
         Some(view! { <Theme /> }.into_any()),
-        own.then(|| view! { <LoginAgain /> }.into_any()),
+        own.then(|| view! { <Sessions /> }.into_any()),
         own.then(|| view! { <Importer /> }.into_any()),
         own.then(|| view! { <PublicLink /> }.into_any()),
     ];
@@ -103,7 +104,26 @@ fn Theme() -> impl IntoView {
 }
 
 #[component]
-fn LoginAgain() -> impl IntoView {
+fn Sessions() -> impl IntoView {
+    let state = state();
+    let navigate = use_navigate();
+    let end_all = move |_| {
+        let navigate = navigate.clone();
+        state.change(
+            account::log_out_everywhere(),
+            "Could not log out everywhere",
+            move |()| {
+                storage::remember_login(false);
+                state.forget_user();
+                navigate("/login", Default::default());
+            },
+        );
+    };
+    let button = view! {
+        <button type="button" class="button" on:click=end_all>
+            "Log out everywhere"
+        </button>
+    };
     // The server answers this address, not the router.
     let link = view! {
         <a class="button button-link" href="/oauth/spotify" rel="external">
@@ -113,6 +133,7 @@ fn LoginAgain() -> impl IntoView {
     view! {
         <Card title="Miscellaneous">
             <Line left="Relog to Spotify" right=link />
+            <Line left="All your devices" right=button />
         </Card>
     }
 }

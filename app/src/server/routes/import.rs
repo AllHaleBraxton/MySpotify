@@ -1,5 +1,6 @@
-//! Uploads of Spotify's export files. A plain route, because server functions
-//! would have to hold the files in memory.
+//! Uploads of Spotify's export files, and of backups of the original's
+//! database. A plain route, because server functions would have to hold the
+//! files in memory.
 
 use axum::{
     Json, Router,
@@ -15,27 +16,55 @@ use crate::{
     server::{
         auth,
         db::import_jobs,
-        jobs::{import, uploads::Uploads},
+        jobs::{import, import_mongo, uploads::Uploads},
         state::AppState,
     },
 };
 
-const MAX_FILES: usize = 50;
-const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
 /// Leaves room for what multipart adds around each file.
-const MAX_BODY_BYTES: usize = MAX_FILES * (MAX_FILE_BYTES + 4096);
+const ROOM_PER_FILE: usize = 4096;
+
+/// What can be uploaded at once for one kind of import.
+struct Limits {
+    files: usize,
+    file_bytes: usize,
+    extension: &'static str,
+}
+
+const EXPORT: Limits = Limits {
+    files: 50,
+    file_bytes: 20 * 1024 * 1024,
+    extension: "json",
+};
+const BACKUP: Limits = Limits {
+    files: 1,
+    file_bytes: 1024 * 1024 * 1024,
+    extension: "archive",
+};
+
+impl Limits {
+    fn body(&self) -> DefaultBodyLimit {
+        DefaultBodyLimit::max(self.files * (self.file_bytes + ROOM_PER_FILE))
+    }
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route(
             "/import/privacy",
-            post(|state, headers, files| upload(ImportKind::Privacy, state, headers, files)),
+            post(|state, headers, files| upload(ImportKind::Privacy, state, headers, files))
+                .layer(EXPORT.body()),
         )
         .route(
             "/import/full-privacy",
-            post(|state, headers, files| upload(ImportKind::FullPrivacy, state, headers, files)),
+            post(|state, headers, files| upload(ImportKind::FullPrivacy, state, headers, files))
+                .layer(EXPORT.body()),
         )
-        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .route(
+            "/import/mongodb",
+            post(|state, headers, files| upload(ImportKind::MongoDb, state, headers, files))
+                .layer(BACKUP.body()),
+        )
 }
 
 async fn upload(
@@ -45,7 +74,11 @@ async fn upload(
     mut form: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     // Before anything is written to the disk.
-    let user = auth::require_session(&state, &headers).await?;
+    let (user, limits) = match kind {
+        // It brings in all users.
+        ImportKind::MongoDb => (auth::require_admin(&state, &headers).await?, BACKUP),
+        _ => (auth::require_session(&state, &headers).await?, EXPORT),
+    };
     let jobs = import_jobs::list(&state.db, user.id).await?;
     if jobs.iter().any(|job| job.status == ImportStatus::Progress) {
         return Err(ApiError::AlreadyImporting);
@@ -55,14 +88,14 @@ async fn upload(
         .await
         .map_err(cannot_store)?;
     while let Some(mut field) = form.next_field().await.map_err(cannot_receive)? {
-        if field.name() != Some("imports") || files.names().len() == MAX_FILES {
+        if field.name() != Some("imports") || files.names().len() == limits.files {
             return Err(ApiError::Malformed);
         }
-        let mut file = files.create().await.map_err(cannot_store)?;
+        let mut file = files.create(limits.extension).await.map_err(cannot_store)?;
         let mut size = 0;
         while let Some(bytes) = field.chunk().await.map_err(cannot_receive)? {
             size += bytes.len();
-            if size > MAX_FILE_BYTES {
+            if size > limits.file_bytes {
                 return Err(ApiError::Malformed);
             }
             file.write(&bytes).await.map_err(cannot_store)?;
@@ -72,7 +105,10 @@ async fn upload(
     if files.names().is_empty() {
         return Err(ApiError::Malformed);
     }
-    import::start(&state, user.id, kind, files).await?;
+    match kind {
+        ImportKind::MongoDb => import_mongo::start_from_backup(&state, user.id, files).await?,
+        _ => import::start(&state, user.id, kind, files).await?,
+    };
     Ok(Json(json!({ "code": "IMPORT_STARTED" })))
 }
 

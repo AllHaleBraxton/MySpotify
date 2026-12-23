@@ -26,7 +26,7 @@ You need Docker with Compose, and an application in the [Spotify dashboard](http
 Under Settings, then Account, you can import:
 
 - the account data or the extended streaming history that Spotify sends you on request
-- everything from the MongoDB database of the original Your Spotify (admins only)
+- everything from the original Your Spotify, from its running MongoDB database or a backup of it (admins only)
 
 The [deployment guide](MIGRATION.md#deployment-guide) explains how to switch over from the original, and covers HTTPS, updates,
 backups and monitoring.

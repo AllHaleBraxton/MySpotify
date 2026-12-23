@@ -33,5 +33,7 @@ pub struct ImportJob {
     pub status: ImportStatus,
     pub total: i32,
     pub current: i32,
+    /// Without uploaded files it cannot be retried.
+    pub has_files: bool,
     pub created_at: DateTime<Utc>,
 }

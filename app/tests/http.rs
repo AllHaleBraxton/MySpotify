@@ -249,6 +249,14 @@ async fn guards_every_function(pool: PgPool) -> TestResult {
         nobody.upload("privacy", &["[]"]).await?.status(),
         StatusCode::UNAUTHORIZED
     );
+    // A backup brings in all users.
+    for (visitor, status) in [
+        (&nobody, StatusCode::UNAUTHORIZED),
+        (&bob, StatusCode::FORBIDDEN),
+    ] {
+        let upload = visitor.upload("mongodb", &["[]"]).await?;
+        assert_eq!(upload.status(), status);
+    }
 
     // Admins can do these, but one admin has to stay.
     let last = SetAdmin {
@@ -311,6 +319,8 @@ async fn pages_allow_only_scripts_with_their_nonce(pool: PgPool) -> TestResult {
         assert!(nonce.len() >= 22, "128 bits in Base64");
         assert!(policy.contains("frame-ancestors https://frame.test"));
         assert!(policy.contains("object-src 'none'"));
+        // Proxies that rewrite scripts would lose the nonces.
+        assert!(header(&page, "cache-control").contains("no-transform"));
         let scripts = policy.split(';').find(|rule| rule.contains("script-src"));
         assert!(
             !scripts

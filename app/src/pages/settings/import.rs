@@ -56,7 +56,7 @@ pub fn Importer() -> impl IntoView {
             ),
         ];
         if is_admin.get() {
-            options.push((ImportKind::MongoDb, "MongoDB database".to_owned()));
+            options.push((ImportKind::MongoDb, "MongoDB".to_owned()));
         }
         options
     };
@@ -75,9 +75,16 @@ pub fn Importer() -> impl IntoView {
             }
         })
     };
+    let not_loaded = move || match state.imports_error.get() {
+        None => view! { <Spinner /> }.into_any(),
+        Some(error) => view! {
+            <p class="load-error text text-normal" role="alert">{error.to_string()}</p>
+        }
+        .into_any(),
+    };
     view! {
         <Card title="Import data">
-            <Show when=move || state.imports.read().is_some() fallback=|| view! { <Spinner /> }>
+            <Show when=move || state.imports.read().is_some() fallback=move || not_loaded>
                 {progress}
                 <Show when=move || !is_running.get()>
                     <Select
@@ -96,11 +103,14 @@ pub fn Importer() -> impl IntoView {
     }
 }
 
-/// One of the exports that Spotify offers.
+/// One of the exports that Spotify offers, or a backup.
 struct Export {
     kind: ImportKind,
-    /// How the names of its files start
+    /// How the names of its files start. Empty if they can have any name.
     prefix: &'static str,
+    /// What the file chooser offers. Empty for all files.
+    accept: &'static str,
+    multiple: bool,
     button: &'static str,
     explain: fn() -> AnyView,
 }
@@ -108,6 +118,8 @@ struct Export {
 static PRIVACY: Export = Export {
     kind: ImportKind::Privacy,
     prefix: "StreamingHistory",
+    accept: ".json",
+    multiple: true,
     button: "Select your StreamingHistoryX.json files",
     explain: || {
         view! {
@@ -130,6 +142,8 @@ static PRIVACY: Export = Export {
 static FULL_PRIVACY: Export = Export {
     kind: ImportKind::FullPrivacy,
     prefix: "Streaming_History_Audio",
+    accept: ".json",
+    multiple: true,
     button: "Select your Streaming_History_Audio.json files",
     explain: || {
         view! {
@@ -145,6 +159,26 @@ static FULL_PRIVACY: Export = Export {
             >
                 "here"
             </a>
+        }
+        .into_any()
+    },
+};
+
+static BACKUP: Export = Export {
+    kind: ImportKind::MongoDb,
+    prefix: "",
+    accept: "",
+    multiple: false,
+    button: "Select your backup file",
+    explain: || {
+        view! {
+            "Here you can import everything from the original Your Spotify: all accounts with their settings, history and Spotify access. Upload a backup of its MongoDB database, made with\u{a0}"
+            <code>"mongodump --archive"</code>
+            ", with or without\u{a0}"
+            <code>"--gzip"</code>
+            ". It needs version 1.20.1 of the original application, started at least once."
+            <br />
+            "Importing again only adds what is missing. The uploaded file is deleted when the import succeeds."
         }
         .into_any()
     },
@@ -169,7 +203,7 @@ fn Files(of: &'static Export) -> impl IntoView {
     };
     let verdict = move || {
         let names = names.read();
-        if names.is_empty() {
+        if names.is_empty() || of.prefix.is_empty() {
             None
         } else if names.iter().all(|name| name.starts_with(of.prefix)) {
             let text = "Everything looks fine for the import to work";
@@ -191,8 +225,8 @@ fn Files(of: &'static Export) -> impl IntoView {
                 node_ref=input
                 class="visually-hidden"
                 type="file"
-                accept=".json"
-                multiple
+                accept=of.accept
+                multiple=of.multiple
                 on:change:target=move |event| names.set(upload::names(&event.target()))
             />
             {of.button}
@@ -215,10 +249,31 @@ fn Files(of: &'static Export) -> impl IntoView {
     }
 }
 
+/// Both ways bring in the same.
+#[component]
+fn MongoDb() -> impl IntoView {
+    let from_backup = RwSignal::new(true);
+    let options = [(true, "Backup file"), (false, "Running database")];
+    let options = options.map(|(way, name)| (way, name.to_owned())).to_vec();
+    view! {
+        <Select
+            label="Import from"
+            outlined=true
+            class="importer-selectimport"
+            value=from_backup
+            options=Signal::stored(options)
+            on_change=move |chosen| from_backup.set(chosen)
+        />
+        <Show when=move || from_backup.get() fallback=|| view! { <Connection /> }>
+            <Files of=&BACKUP />
+        </Show>
+    }
+}
+
 /// The connection string can contain a password. It stays in the input and
 /// leaves it when it is sent: no signal, storage or address ever holds it.
 #[component]
-fn MongoDb() -> impl IntoView {
+fn Connection() -> impl IntoView {
     let state = state();
     let input = NodeRef::<html::Input>::new();
     let is_empty = RwSignal::new(true);
@@ -298,7 +353,7 @@ fn ImportHistory() -> impl IntoView {
         };
         let id = job.id;
         // A connection string is not kept, so there is nothing to try again with.
-        let can_retry = job.kind != ImportKind::MongoDb;
+        let can_retry = job.has_files;
         let menu = (job.status == ImportStatus::Failure).then(|| {
             view! {
                 <MoreMenu>

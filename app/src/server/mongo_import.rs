@@ -1,19 +1,14 @@
 //! Copies users, catalog and plays from the MongoDB database of the original
-//! TypeScript application.
+//! TypeScript application, or from a backup of it.
 //!
-//! The import only reads from MongoDB. It writes in batches and can be run
+//! The import only reads from its source. It writes in batches and can be run
 //! again at any time, for example after a failure or while the old application
 //! is still recording: rows that are already here are skipped.
 
-use std::{collections::HashMap, time::Duration};
+use std::collections::HashMap;
 
+use bson::{Bson, Document, oid::ObjectId};
 use chrono::{DateTime, Utc};
-use futures_util::TryStreamExt;
-use mongodb::{
-    Client, Database,
-    bson::{Bson, Document, doc, oid::ObjectId},
-    options::ClientOptions,
-};
 use serde_json::Value;
 use shared::{
     catalog::{Album, Artist, Image, Track},
@@ -22,16 +17,18 @@ use shared::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::db::{
-    catalog,
-    plays::{self, NewPlay},
-    repair, users,
+use super::{
+    db::{
+        catalog,
+        plays::{self, NewPlay},
+        repair, users,
+    },
+    mongo_archive::ArchiveError,
+    mongo_source::Source,
 };
 
-const DEFAULT_DATABASE: &str = "your_spotify";
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// `add_language_to_user`, the last migration of version 1.20.1.
-const LAST_SOURCE_MIGRATION: u64 = 1_708_973_485_302;
+/// Small, because the old documents of users can be large.
+const USERS_BATCH: usize = 10;
 const CATALOG_BATCH: usize = 1000;
 const PLAYS_BATCH: usize = 5000;
 
@@ -40,18 +37,20 @@ pub enum ImportError {
     // The driver's own message could repeat a password from the string.
     #[error("the MongoDB connection string is not valid")]
     InvalidConnectionString,
-    #[error("this MongoDB database does not contain Your Spotify data")]
+    #[error("there is no Your Spotify data in it")]
     NotYourSpotify,
     #[error("update the old application to 1.20.1 and start it once before importing")]
     OutdatedSource,
     // As above: driver messages are not repeated.
     #[error("cannot read from MongoDB")]
-    Source(#[from] mongodb::error::Error),
+    Database(#[from] mongodb::error::Error),
+    #[error(transparent)]
+    Archive(#[from] ArchiveError),
     #[error("cannot write to PostgreSQL: {0}")]
     Target(#[from] sqlx::Error),
 }
 
-/// Documents read so far. `total` is an estimate.
+/// Documents read so far. For a running database, `total` is an estimate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     pub current: u64,
@@ -69,33 +68,16 @@ pub struct Report {
     pub skipped: u64,
 }
 
-/// Connects to the database named in the connection string, or to the original
-/// application's default one.
-pub async fn connect(connection_string: &str) -> Result<Database, ImportError> {
-    let mut options = ClientOptions::parse(connection_string)
-        .await
-        .map_err(|_| ImportError::InvalidConnectionString)?;
-    options.server_selection_timeout = Some(CONNECT_TIMEOUT);
-    options.connect_timeout = Some(CONNECT_TIMEOUT);
-    let client = Client::with_options(options).map_err(|_| ImportError::InvalidConnectionString)?;
-    Ok(client
-        .default_database()
-        .unwrap_or_else(|| client.database(DEFAULT_DATABASE)))
-}
-
 /// Calls `on_progress` after every batch.
 pub async fn run(
-    source: &Database,
+    source: &Source,
     target: &PgPool,
     on_progress: impl Fn(Progress),
 ) -> Result<Report, ImportError> {
-    check_source(source).await?;
+    source.check().await?;
     let mut total = 0;
     for name in ["users", "artists", "albums", "tracks", "infos"] {
-        total += source
-            .collection::<Document>(name)
-            .estimated_document_count()
-            .await?;
+        total += source.count(name).await?;
     }
     let mut import = Import {
         source,
@@ -115,27 +97,8 @@ pub async fn run(
     Ok(import.report)
 }
 
-/// Fails unless the database belongs to an up-to-date Your Spotify.
-pub async fn check_source(source: &Database) -> Result<(), ImportError> {
-    let migrations = source.collection::<Document>("migrations");
-    let state = migrations
-        .find_one(doc! {})
-        .await?
-        .ok_or(ImportError::NotYourSpotify)?;
-    // Migrations are named `<timestamp>-<name>.js`.
-    let last: Option<u64> = state
-        .get_str("lastRun")
-        .ok()
-        .and_then(|name| name.split('-').next())
-        .and_then(|timestamp| timestamp.parse().ok());
-    if last.is_none_or(|last| last < LAST_SOURCE_MIGRATION) {
-        return Err(ImportError::OutdatedSource);
-    }
-    Ok(())
-}
-
 struct Import<'a, F> {
-    source: &'a Database,
+    source: &'a Source,
     target: &'a PgPool,
     on_progress: F,
     total: u64,
@@ -164,20 +127,12 @@ impl<F: Fn(Progress)> Import<'_, F> {
     /// Returns the new id of each imported user, by old id.
     async fn users(&mut self) -> Result<HashMap<ObjectId, Uuid>, ImportError> {
         let mut ids = HashMap::new();
-        let mut cursor = self
-            .source
-            .collection::<Document>("users")
-            .find(doc! {})
-            .projection(doc! { "tracks": 0 })
-            .await?;
-        while let Some(document) = cursor.try_next().await? {
-            if let Some(user) = OldUser::read(&document) {
-                let old_id = user.id;
-                ids.insert(old_id, self.store_user(user).await?);
-            } else {
-                self.report.skipped += 1;
+        let mut batches = self.source.read("users", USERS_BATCH).await?;
+        while let Some(batch) = batches.next().await? {
+            for user in self.map_all(&batch, OldUser::read) {
+                ids.insert(user.id, self.store_user(user).await?);
             }
-            self.advance(1);
+            self.advance(batch.len());
         }
         Ok(ids)
     }
@@ -249,8 +204,8 @@ impl<F: Fn(Progress)> Import<'_, F> {
     }
 
     async fn artists(&mut self) -> Result<(), ImportError> {
-        let mut cursor = self.source.collection("artists").find(doc! {}).await?;
-        while let Some(batch) = next_batch(&mut cursor, CATALOG_BATCH).await? {
+        let mut batches = self.source.read("artists", CATALOG_BATCH).await?;
+        while let Some(batch) = batches.next().await? {
             let artists = self.map_all(&batch, read_artist);
             let mut conn = self.target.acquire().await?;
             self.report.new_artists += catalog::insert_artists(&mut conn, &artists).await?;
@@ -260,8 +215,8 @@ impl<F: Fn(Progress)> Import<'_, F> {
     }
 
     async fn albums(&mut self) -> Result<(), ImportError> {
-        let mut cursor = self.source.collection("albums").find(doc! {}).await?;
-        while let Some(batch) = next_batch(&mut cursor, CATALOG_BATCH).await? {
+        let mut batches = self.source.read("albums", CATALOG_BATCH).await?;
+        while let Some(batch) = batches.next().await? {
             let albums = self.map_all(&batch, read_album);
             let mut conn = self.target.acquire().await?;
             self.report.new_albums += catalog::insert_albums(&mut conn, &albums).await?;
@@ -271,8 +226,8 @@ impl<F: Fn(Progress)> Import<'_, F> {
     }
 
     async fn tracks(&mut self) -> Result<(), ImportError> {
-        let mut cursor = self.source.collection("tracks").find(doc! {}).await?;
-        while let Some(batch) = next_batch(&mut cursor, CATALOG_BATCH).await? {
+        let mut batches = self.source.read("tracks", CATALOG_BATCH).await?;
+        while let Some(batch) = batches.next().await? {
             let tracks = self.map_all(&batch, read_track);
             let mut conn = self.target.acquire().await?;
             self.report.new_tracks += catalog::insert_tracks(&mut conn, &tracks).await?;
@@ -282,8 +237,8 @@ impl<F: Fn(Progress)> Import<'_, F> {
     }
 
     async fn plays(&mut self, user_ids: &HashMap<ObjectId, Uuid>) -> Result<(), ImportError> {
-        let mut cursor = self.source.collection("infos").find(doc! {}).await?;
-        while let Some(batch) = next_batch(&mut cursor, PLAYS_BATCH).await? {
+        let mut batches = self.source.read("infos", PLAYS_BATCH).await?;
+        while let Some(batch) = batches.next().await? {
             let new_plays = self.map_all(&batch, |document| read_play(document, user_ids));
             let mut conn = self.target.acquire().await?;
             self.report.new_plays += plays::insert(&mut conn, &new_plays).await?;
@@ -291,21 +246,6 @@ impl<F: Fn(Progress)> Import<'_, F> {
         }
         Ok(())
     }
-}
-
-/// Up to `size` documents, or `None` at the end.
-async fn next_batch(
-    cursor: &mut mongodb::Cursor<Document>,
-    size: usize,
-) -> Result<Option<Vec<Document>>, ImportError> {
-    let mut batch = Vec::with_capacity(size);
-    while batch.len() < size {
-        match cursor.try_next().await? {
-            Some(document) => batch.push(document),
-            None => break,
-        }
-    }
-    Ok((!batch.is_empty()).then_some(batch))
 }
 
 struct OldUser {

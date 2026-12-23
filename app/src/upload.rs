@@ -1,4 +1,4 @@
-//! Sends the files of an export. Server functions cannot do this without
+//! Sends the files of an export or a backup. Server functions cannot do this without
 //! holding all files in memory.
 
 use serde::Deserialize;
@@ -50,6 +50,10 @@ fn read(status: u16, body: &str) -> Answer<()> {
     Err(match problem.code.as_deref() {
         Some("ALREADY_IMPORTING") => ApiError::AlreadyImporting,
         Some("IMPORT_INIT_FAILED") => ApiError::UnreadableImport,
+        Some("BACKUP_UNREADABLE") => ApiError::UnreadableBackup,
+        Some("BACKUP_NOT_YOUR_SPOTIFY") => ApiError::NotYourSpotify,
+        Some("BACKUP_OUTDATED") => ApiError::OutdatedMongoData,
+        Some("NOT_ADMIN") => ApiError::NotAdmin,
         Some("NOT_LOGGED") => ApiError::NotLogged,
         _ if status == 400 || status == 413 => ApiError::Malformed,
         _ => ApiError::Internal,
@@ -67,6 +71,10 @@ mod tests {
         let errors = [
             ApiError::AlreadyImporting,
             ApiError::UnreadableImport,
+            ApiError::UnreadableBackup,
+            ApiError::NotYourSpotify,
+            ApiError::OutdatedMongoData,
+            ApiError::NotAdmin,
             ApiError::NotLogged,
             ApiError::Malformed,
             ApiError::Internal,

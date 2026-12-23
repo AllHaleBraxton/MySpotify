@@ -28,7 +28,8 @@ pub async fn run(state: AppState) {
     }
 }
 
-/// A user whose poll fails does not hold up the others.
+/// A user whose poll fails does not hold up the others. The messages follow the
+/// original, because its users look for them in the container's log.
 pub async fn poll_everyone(state: &AppState) {
     let accounts = match users::accounts(&state.db).await {
         Ok(accounts) => accounts,
@@ -37,20 +38,29 @@ pub async fn poll_everyone(state: &AppState) {
             return;
         }
     };
+    let users = accounts.len();
+    tracing::info!("[DbLoop] starting for {users} user{}", plural(users == 1));
     for account in accounts {
+        // Names come from Spotify and must not be able to forge lines of the log.
+        let user = account.username.replace(char::is_control, " ");
+        tracing::info!("[{user}]: refreshing...");
         match poll_user(state, account.id).await {
-            Ok(new_plays) => tracing::info!(user = account.username, new_plays, "polled"),
+            Ok(0) => tracing::info!("[{user}]: no new music"),
+            Ok(new) => tracing::info!("[{user}]: imported {new} new play{}", plural(new == 1)),
             Err(SpotifyError::LoginRequired) => {
-                // Already reported when the access ended.
-                tracing::debug!(user = account.username, "not polled: must log in again");
+                tracing::warn!("[{user}]: not refreshed, must log in to Spotify again");
             }
             Err(error @ SpotifyError::RateLimited { .. }) => {
                 tracing::warn!(%error, "polling stopped until the next round");
                 return;
             }
-            Err(error) => tracing::error!(user = account.username, %error, "poll failed"),
+            Err(error) => tracing::error!(%error, "[{user}]: poll failed"),
         }
     }
+}
+
+fn plural(is_one: bool) -> &'static str {
+    if is_one { "" } else { "s" }
 }
 
 /// Returns how many plays were new. Stores nothing on an error, so that the

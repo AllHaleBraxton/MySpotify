@@ -17,6 +17,7 @@ use app::{
 use chrono::{DateTime, Duration, Utc};
 use common::{
     TestResult,
+    backup::Backup,
     server::Server,
     spotify::{self, Answer},
 };
@@ -337,10 +338,58 @@ async fn refused_uploads_leave_nothing_behind(pool: PgPool) -> TestResult {
 }
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn imports_mongodb_backups_in_the_background(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let code = async |file: &[u8]| -> TestResult<(StatusCode, Value)> {
+        let response = ann.upload("mongodb", &[file]).await?;
+        let status = response.status();
+        let body: Value = response.json().await?;
+        Ok((status, body["code"].clone()))
+    };
+
+    // Problems show at once, without a job.
+    let other = Backup::new().with("cats", Vec::new()).compressed()?;
+    let state = bson::doc! { "lastRun": "1645792294981-darkmode.js" };
+    let old = Backup::new().with("migrations", vec![state]).bytes()?;
+    for (file, expected) in [
+        (&b"[]"[..], "BACKUP_UNREADABLE"),
+        (other.as_slice(), "BACKUP_NOT_YOUR_SPOTIFY"),
+        (old.as_slice(), "BACKUP_OUTDATED"),
+    ] {
+        assert_eq!(
+            code(file).await?,
+            (StatusCode::BAD_REQUEST, json!(expected))
+        );
+    }
+    assert!(ann.ask(Imports {}).await?.is_empty());
+    assert!(server.uploaded_files()?.is_empty());
+
+    let backup = Backup::of_dataset()?.compressed()?;
+    let two = ann.upload("mongodb", &[&backup, &backup]).await?;
+    assert_eq!(two.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        code(&backup).await?,
+        (StatusCode::OK, json!("IMPORT_STARTED"))
+    );
+    let job = ann.finished_import().await?;
+    assert_eq!(
+        (job.kind, job.status),
+        (ImportKind::MongoDb, ImportStatus::Success)
+    );
+    assert_eq!((job.current, job.total), (2199, 2199));
+    assert_eq!(users::accounts(&pool).await?.len(), 3);
+    // It contained the tokens of all users.
+    assert!(server.uploaded_files()?.is_empty());
+    Ok(())
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn imports_from_mongodb_in_the_background(pool: PgPool) -> TestResult {
     let server = Server::start(&pool).await?;
     let ann = server.user("ann").await?;
-    let source = common::mongo().await?;
+    let source = Backup::new().with("cats", vec![bson::doc! { "name": "Tom" }]);
+    let source = source.store().await?;
     let base = std::env::var("MONGO_TEST_URL")?;
     let url = format!("{}/{}", base.trim_end_matches('/'), source.name());
     let import = |url: &str| ImportFromMongodb {
@@ -356,7 +405,9 @@ async fn imports_from_mongodb_in_the_background(pool: PgPool) -> TestResult {
     }
     assert!(ann.ask(Imports {}).await?.is_empty());
 
-    common::load_dataset(&source).await?;
+    source.drop().await?;
+    let source = Backup::of_dataset()?.store().await?;
+    let url = format!("{}/{}", base.trim_end_matches('/'), source.name());
     let job_id = ann.ask(import(&url)).await?;
     let job = ann.finished_import().await?;
     source.drop().await?;
@@ -375,6 +426,52 @@ async fn imports_from_mongodb_in_the_background(pool: PgPool) -> TestResult {
     let stored: Vec<String> = stored;
     assert!(!stored.is_empty());
     assert!(stored.iter().all(|job| !job.contains("mongodb://")));
+
+    // So it cannot be retried.
+    let failed = import_jobs::create(&pool, ann.id, ImportKind::MongoDb, 0, &[]).await?;
+    startup::prepare(&server.state).await?;
+    let job = ann.finished_import().await?;
+    assert_eq!((Some(job.id), job.has_files), (failed, false));
+    let retry = RetryImport { job_id: job.id };
+    assert_eq!(ann.call(retry).await?.1, Err(ApiError::Malformed));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn failed_backup_imports_can_be_retried(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let folder = &server.state.config.import_dir;
+    std::fs::create_dir_all(folder)?;
+    let interrupted = async |bytes: &[u8]| -> TestResult<Uuid> {
+        let name = format!("{}.archive", Uuid::new_v4());
+        std::fs::write(folder.join(&name), bytes)?;
+        let job = import_jobs::create(&pool, ann.id, ImportKind::MongoDb, 0, &[name]).await?;
+        startup::prepare(&server.state).await?;
+        Ok(job.ok_or("no job")?)
+    };
+
+    let job_id = interrupted(&Backup::of_dataset()?.compressed()?).await?;
+    assert!(ann.finished_import().await?.has_files);
+    // Someone who is no longer an admin may not bring in all users.
+    sqlx::query("UPDATE users SET admin = false")
+        .execute(&pool)
+        .await?;
+    let retry = RetryImport { job_id };
+    assert_eq!(ann.call(retry.clone()).await?.1, Err(ApiError::NotAdmin));
+    sqlx::query("UPDATE users SET admin = true")
+        .execute(&pool)
+        .await?;
+    ann.ask(retry).await?;
+    let job = ann.finished_import().await?;
+    assert_eq!((job.id, job.status), (job_id, ImportStatus::Success));
+    assert_eq!((job.current, job.total), (2199, 2199));
+    assert!(server.uploaded_files()?.is_empty());
+
+    let job_id = interrupted(b"damaged").await?;
+    let retry = RetryImport { job_id };
+    assert_eq!(ann.call(retry).await?.1, Err(ApiError::UnreadableBackup));
+    assert!(server.uploaded_files()?.is_empty());
     Ok(())
 }
 

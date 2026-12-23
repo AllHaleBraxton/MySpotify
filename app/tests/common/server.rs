@@ -164,16 +164,19 @@ impl Visitor<'_> {
         Ok(self.call(function).await?.1?)
     }
 
-    pub async fn upload(&self, kind: &str, files: &[&str]) -> TestResult<Response> {
+    pub async fn upload(&self, kind: &str, files: &[impl AsRef<[u8]>]) -> TestResult<Response> {
         const BOUNDARY: &str = "end-of-part";
-        let mut body = String::new();
+        let mut body = Vec::new();
         for file in files {
-            body += &format!(
+            let start = format!(
                 "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"imports\"; \
-                 filename=\"../../evil.json\"\r\nContent-Type: application/json\r\n\r\n{file}\r\n"
+                 filename=\"../../evil.json\"\r\nContent-Type: application/json\r\n\r\n"
             );
+            body.extend(start.as_bytes());
+            body.extend(file.as_ref());
+            body.extend(b"\r\n");
         }
-        body += &format!("--{BOUNDARY}--\r\n");
+        body.extend(format!("--{BOUNDARY}--\r\n").as_bytes());
         Ok(self
             .server
             .post(&format!("/import/{kind}"))

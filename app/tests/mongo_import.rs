@@ -1,4 +1,4 @@
-//! The MongoDB import against real MongoDB and PostgreSQL servers.
+//! The import from backups and running databases of MongoDB, against real servers.
 #![cfg(feature = "ssr")]
 
 mod common;
@@ -7,10 +7,16 @@ use std::sync::Mutex;
 
 use app::server::{
     db::{catalog, listening, plays, repair, users},
+    mongo_archive::ArchiveError,
     mongo_import::{self, ImportError, Progress},
+    mongo_source::Source,
 };
-use common::{TestResult, load_dataset, mark_migrated, mongo, time};
-use mongodb::bson::{DateTime as BsonDateTime, Document, doc, oid::ObjectId};
+use bson::{DateTime as BsonDateTime, doc, oid::ObjectId};
+use common::{
+    TestResult,
+    backup::{Backup, OpenBackup},
+    time,
+};
 use shared::{
     stats::ItemKind,
     user::{DarkMode, Metric, SettingsUpdate},
@@ -41,11 +47,10 @@ async fn snapshot(pool: &PgPool) -> TestResult<Vec<String>> {
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn importing_again_changes_nothing(pool: PgPool) -> TestResult {
-    let source = mongo().await?;
-    load_dataset(&source).await?;
+    let source = Backup::of_dataset()?.open().await?;
 
     let seen = Mutex::new(Vec::new());
-    let first = mongo_import::run(&source, &pool, |progress| {
+    let first = mongo_import::run(&source.source, &pool, |progress| {
         if let Ok(mut seen) = seen.lock() {
             seen.push(progress);
         }
@@ -68,20 +73,17 @@ async fn importing_again_changes_nothing(pool: PgPool) -> TestResult {
     );
 
     let before = snapshot(&pool).await?;
-    let second = mongo_import::run(&source, &pool, |_| ()).await?;
+    let second = mongo_import::run(&source.source, &pool, |_| ()).await?;
     assert_eq!(second, mongo_import::Report::default());
     assert_eq!(snapshot(&pool).await?, before);
 
-    source.drop().await?;
     Ok(())
 }
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn copies_users_with_settings_and_tokens(pool: PgPool) -> TestResult {
-    let source = mongo().await?;
-    load_dataset(&source).await?;
-    mongo_import::run(&source, &pool, |_| ()).await?;
-    source.drop().await?;
+    let source = Backup::of_dataset()?.open().await?;
+    mongo_import::run(&source.source, &pool, |_| ()).await?;
 
     let id = users::id_by_spotify_id(&pool, "spotify-user-1")
         .await?
@@ -123,8 +125,7 @@ async fn copies_users_with_settings_and_tokens(pool: PgPool) -> TestResult {
 /// The admin has to log in before starting an import, so they exist already.
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn completes_an_existing_user_only_once(pool: PgPool) -> TestResult {
-    let source = mongo().await?;
-    load_dataset(&source).await?;
+    let source = Backup::of_dataset()?.open().await?;
     let id = users::create(&pool, "new name", "spotify-user-2").await?;
     users::set_tokens(
         &pool,
@@ -135,7 +136,7 @@ async fn completes_an_existing_user_only_once(pool: PgPool) -> TestResult {
     )
     .await?;
 
-    let report = mongo_import::run(&source, &pool, |_| ()).await?;
+    let report = mongo_import::run(&source.source, &pool, |_| ()).await?;
     assert_eq!(report.new_users, 1);
     let user = users::get(&pool, id).await?.ok_or("user is gone")?;
     assert_eq!((user.username.as_str(), user.admin), ("new name", true));
@@ -149,45 +150,38 @@ async fn completes_an_existing_user_only_once(pool: PgPool) -> TestResult {
         ..Default::default()
     };
     users::update_settings(&pool, id, &update).await?;
-    mongo_import::run(&source, &pool, |_| ()).await?;
+    mongo_import::run(&source.source, &pool, |_| ()).await?;
     let user = users::get(&pool, id).await?.ok_or("user is gone")?;
     assert_eq!(user.settings.metric_used, Metric::Number);
 
-    source.drop().await?;
     Ok(())
 }
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn survives_incomplete_documents(pool: PgPool) -> TestResult {
-    let source = mongo().await?;
-    mark_migrated(&source).await?;
     let (owner, nobody) = (ObjectId::new(), ObjectId::new());
-    let users_collection = source.collection::<Document>("users");
-    users_collection
-        .insert_one(doc! {
-            "_id": owner, "username": "minimal", "spotifyId": "minimal", "accessToken": "",
-            "settings": { "timezone": "Not/AZone", "nbElements": 500.0, "metricUsed": "loudness" },
-        })
-        .await?;
-    users_collection
-        .insert_one(doc! { "username": "no spotify id" })
-        .await?;
-    source
-        .collection("artists")
-        .insert_one(doc! { "id": "a", "name": "nul\0byte" })
-        .await?;
-    source
-        .collection("tracks")
-        .insert_many([
-            doc! { "id": "t", "name": "T", "album": "missing", "artists": ["a"], "duration_ms": 5.0 },
-            doc! { "name": "no id" },
-        ])
-        .await?;
     let at = BsonDateTime::from_millis(1_700_000_000_123);
     let play = |owner: ObjectId, id: &str| doc! { "owner": owner, "id": id, "played_at": at };
-    source
-        .collection("infos")
-        .insert_many([
+    let source = Backup::new()
+        .with(
+            "users",
+            vec![
+                doc! {
+                    "_id": owner, "username": "minimal", "spotifyId": "minimal", "accessToken": "",
+                    "settings": { "timezone": "Not/AZone", "nbElements": 500.0, "metricUsed": "loudness" },
+                },
+                doc! { "username": "no spotify id" },
+            ],
+        )
+        .with("artists", vec![doc! { "id": "a", "name": "nul\0byte" }])
+        .with(
+            "tracks",
+            vec![
+                doc! { "id": "t", "name": "T", "album": "missing", "artists": ["a"], "duration_ms": 5.0 },
+                doc! { "name": "no id" },
+            ],
+        )
+        .with("infos", vec![
             play(owner, "t"),
             // MongoDB allowed the same play twice.
             play(owner, "t"),
@@ -195,10 +189,11 @@ async fn survives_incomplete_documents(pool: PgPool) -> TestResult {
             play(nobody, "t"),
             doc! { "owner": owner, "id": "t" },
         ])
+        .migrated()
+        .open()
         .await?;
 
-    let report = mongo_import::run(&source, &pool, |_| ()).await?;
-    source.drop().await?;
+    let report = mongo_import::run(&source.source, &pool, |_| ()).await?;
     // The user without Spotify id, the track without id, and two plays.
     assert_eq!(
         (report.new_users, report.new_plays, report.skipped),
@@ -241,27 +236,117 @@ async fn survives_incomplete_documents(pool: PgPool) -> TestResult {
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn refuses_other_and_outdated_databases(pool: PgPool) -> TestResult {
-    let source = mongo().await?;
-    let result = mongo_import::run(&source, &pool, |_| ()).await;
-    assert!(
-        matches!(result, Err(ImportError::NotYourSpotify)),
-        "{result:?}"
-    );
-
     let state = doc! { "lastRun": "1645792294981-darkmode.js" };
-    source.collection("migrations").insert_one(state).await?;
-    let result = mongo_import::run(&source, &pool, |_| ()).await;
-    assert!(
-        matches!(result, Err(ImportError::OutdatedSource)),
-        "{result:?}"
-    );
-    source.drop().await?;
+    let other = Backup::new().with("cats", vec![doc! { "name": "Tom" }]);
+    let old = Backup::new().with("migrations", vec![state]);
+    let (other_file, old_file) = (other.open().await?, old.open().await?);
+    let (other_database, old_database) = (other.store().await?, old.store().await?);
+    for source in [
+        &other_file.source,
+        &Source::Database(other_database.clone()),
+    ] {
+        let result = mongo_import::run(source, &pool, |_| ()).await;
+        assert!(
+            matches!(result, Err(ImportError::NotYourSpotify)),
+            "{result:?}"
+        );
+    }
+    for source in [&old_file.source, &Source::Database(old_database.clone())] {
+        let result = mongo_import::run(source, &pool, |_| ()).await;
+        assert!(
+            matches!(result, Err(ImportError::OutdatedSource)),
+            "{result:?}"
+        );
+    }
+    other_database.drop().await?;
+    old_database.drop().await?;
 
-    let error = mongo_import::connect("mongodb://user:secret@@bad")
+    let error = Source::connect("mongodb://user:secret@@bad")
         .await
         .err()
         .ok_or("accepted")?;
     assert!(matches!(error, ImportError::InvalidConnectionString));
     assert!(!format!("{error} {error:?}").contains("secret"));
+    Ok(())
+}
+
+async fn all(source: &Source, collection: &str) -> TestResult<usize> {
+    let mut batches = source.read(collection, 7).await?;
+    let mut found = 0;
+    while let Some(batch) = batches.next().await? {
+        assert!(batch.len() <= 7);
+        found += batch.len();
+    }
+    Ok(found)
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn databases_and_backups_bring_in_the_same(pool: PgPool) -> TestResult {
+    let backup = Backup::of_dataset()?;
+    let database = backup.store().await?;
+    let source = Source::Database(database.clone());
+    let report = mongo_import::run(&source, &pool, |_| ()).await?;
+    assert_eq!(
+        (report.new_users, report.new_plays, report.skipped),
+        (2, 2101, 0)
+    );
+    let before = snapshot(&pool).await?;
+    let report = mongo_import::run(&backup.open().await?.source, &pool, |_| ()).await?;
+    assert_eq!(report, mongo_import::Report::default());
+    assert_eq!(snapshot(&pool).await?, before);
+    database.drop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn reads_backups_with_and_without_compression() -> TestResult {
+    let mut backup = Backup::of_dataset()?.with("empty", Vec::new());
+    // Another name is fine too.
+    backup.database = "music";
+    for bytes in [backup.bytes()?, backup.compressed()?] {
+        let source = OpenBackup::of(&bytes).await?;
+        for (collection, count) in [("infos", 2101), ("users", 2), ("empty", 0), ("none", 0)] {
+            assert_eq!(source.source.count(collection).await?, count as u64);
+            assert_eq!(all(&source.source, collection).await?, count);
+        }
+        source.source.check().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn refuses_files_that_are_not_complete_backups() -> TestResult {
+    let refused = async |bytes: &[u8]| -> bool {
+        let Err(error) = OpenBackup::of(bytes).await else {
+            return false;
+        };
+        matches!(error.downcast_ref(), Some(ArchiveError::Damaged))
+    };
+    let (plain, compressed) = {
+        let backup = Backup::of_dataset()?;
+        (backup.bytes()?, backup.compressed()?)
+    };
+    assert!(!refused(&plain).await);
+    for bytes in [&plain, &compressed] {
+        // Cut off anywhere, also between two documents
+        for step in 0..40 {
+            let end = bytes.len() * step / 40;
+            assert!(refused(&bytes[..end]).await, "cut off at {end}");
+        }
+        assert!(refused(&bytes[..bytes.len() - 1]).await);
+    }
+    // The last blocks are the ends of collections: without them it looks whole.
+    let marker = [0xff; 4];
+    let last_block = plain[..plain.len() - 4]
+        .windows(4)
+        .rposition(|bytes| bytes == marker)
+        .ok_or("no blocks")?;
+    assert!(refused(&plain[..last_block + 4]).await);
+
+    let mut huge = plain[..4].to_vec();
+    huge.extend(i32::MAX.to_le_bytes());
+    assert!(refused(&huge).await);
+    assert!(refused(b"[]").await);
+    assert!(refused(b"\x1f\x8b not gzip").await);
     Ok(())
 }

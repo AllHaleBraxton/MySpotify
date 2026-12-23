@@ -25,7 +25,9 @@ pub enum ApiError {
     InvalidMongoConnection,
     #[error("The MongoDB database cannot be reached.")]
     MongoUnreachable,
-    #[error("This MongoDB database does not contain Your Spotify data.")]
+    #[error("The file is not a complete backup made with mongodump --archive.")]
+    UnreadableBackup,
+    #[error("There is no Your Spotify data in it.")]
     NotYourSpotify,
     #[error("Update the old application to 1.20.1 and start it once before importing.")]
     OutdatedMongoData,

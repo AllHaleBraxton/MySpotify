@@ -21,6 +21,7 @@ use leptos_axum::{
 use tower_http::{
     compression::CompressionLayer,
     cors::{AllowHeaders, AllowOrigin, CorsLayer},
+    services::ServeDir,
     trace::{DefaultOnFailure, DefaultOnResponse, TraceLayer},
 };
 use tracing::Level;
@@ -67,8 +68,12 @@ pub fn router(state: AppState) -> Router {
         ))
         .layer(from_fn_with_state(state.clone(), snapshot::provide));
 
+    // Unlike the fallback, this answers "not modified" to browsers that ask.
+    let code = ServeDir::new(format!("{}/pkg", state.leptos.site_root));
+
     Router::new()
         .merge(rest)
+        .nest_service("/pkg", code)
         .merge(routes::oauth::router())
         .merge(routes::import::router())
         .merge(routes::metrics::router())
@@ -167,8 +172,23 @@ fn reload_source(options: &LeptosOptions) -> Option<String> {
 }
 
 async fn security_headers(request: Request, next: Next) -> Response {
+    let is_code = request.uri().path().starts_with("/pkg/");
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+    let is_page = headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|value| value.as_bytes().starts_with(b"text/html"));
+    if is_page {
+        // Proxies such as Cloudflare rewrite scripts in pages, and the policy
+        // then blocks them. "no-transform" forbids that.
+        let value = HeaderValue::from_static("private, no-cache, no-transform");
+        headers.insert(header::CACHE_CONTROL, value);
+    } else if is_code {
+        // The names stay the same in each version, and files of two versions
+        // do not work together.
+        let value = HeaderValue::from_static("no-cache");
+        headers.insert(header::CACHE_CONTROL, value);
+    }
     headers
         .entry(header::CONTENT_SECURITY_POLICY)
         .or_insert(HeaderValue::from_static(API_CSP));

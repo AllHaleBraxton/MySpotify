@@ -10,7 +10,7 @@ use serde_json::json;
 
 use crate::{
     api::ApiError,
-    server::{mongo_import::ImportError, spotify::SpotifyError},
+    server::{mongo_archive::ArchiveError, mongo_import::ImportError, spotify::SpotifyError},
 };
 
 impl ApiError {
@@ -19,6 +19,7 @@ impl ApiError {
             Self::Malformed
             | Self::UnreadableImport
             | Self::InvalidMongoConnection
+            | Self::UnreadableBackup
             | Self::NotYourSpotify
             | Self::OutdatedMongoData
             | Self::CannotHaveZeroAdmin => StatusCode::BAD_REQUEST,
@@ -42,6 +43,9 @@ impl ApiError {
             Self::AlreadyImporting => "ALREADY_IMPORTING",
             Self::CannotHaveZeroAdmin => "CANNOT_HAVE_ZERO_ADMIN",
             Self::UnreadableImport => "IMPORT_INIT_FAILED",
+            Self::UnreadableBackup => "BACKUP_UNREADABLE",
+            Self::NotYourSpotify => "BACKUP_NOT_YOUR_SPOTIFY",
+            Self::OutdatedMongoData => "BACKUP_OUTDATED",
             Self::SpotifyLoginRequired | Self::SpotifyBusy | Self::Spotify => "SPOTIFY_ERROR",
             _ => return None,
         })
@@ -103,12 +107,17 @@ impl From<SpotifyError> for ApiError {
 impl From<ImportError> for ApiError {
     fn from(error: ImportError) -> Self {
         match error {
-            ImportError::InvalidConnectionString => Self::InvalidMongoConnection,
             ImportError::NotYourSpotify => Self::NotYourSpotify,
             ImportError::OutdatedSource => Self::OutdatedMongoData,
-            ImportError::Source(error) => {
+            ImportError::InvalidConnectionString => Self::InvalidMongoConnection,
+            ImportError::Database(error) => {
                 tracing::error!(kind = %mongo_error_kind(&error), "MongoDB cannot be read");
                 Self::MongoUnreachable
+            }
+            ImportError::Archive(ArchiveError::Damaged) => Self::UnreadableBackup,
+            ImportError::Archive(error) => {
+                tracing::error!(%error, "cannot read from IMPORT_DIR");
+                Self::Internal
             }
             ImportError::Target(error) => error.into(),
         }

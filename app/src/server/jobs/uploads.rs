@@ -1,5 +1,5 @@
-//! Uploaded export files, in the folder `IMPORT_DIR`. The database holds only
-//! their names, so that the folder can be moved.
+//! Uploaded export files and backups, in the folder `IMPORT_DIR`. The database
+//! holds only their names, so that the folder can be moved.
 
 use std::path::{Path, PathBuf};
 
@@ -27,8 +27,8 @@ impl Uploads {
     }
 
     /// The name is made up: the browser's name for the file is not used.
-    pub async fn create(&mut self) -> std::io::Result<Upload> {
-        let name = format!("{}.json", Uuid::new_v4());
+    pub async fn create(&mut self, extension: &str) -> std::io::Result<Upload> {
+        let name = format!("{}.{extension}", Uuid::new_v4());
         let path = self.folder.join(&name);
         self.names.push(name);
         Ok(Upload(File::create_new(path).await?))

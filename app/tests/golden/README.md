@@ -1,7 +1,7 @@
 # Golden results
 
 `expected.json` holds results of the **original TypeScript queries** on `dataset.json`, a small
-invented listening history. `tests/golden.rs` imports the same data from MongoDB into PostgreSQL and
+invented listening history. `tests/golden.rs` imports the same data from a MongoDB backup into PostgreSQL and
 checks that the Rust queries return the same numbers.
 
 To regenerate both files, with a MongoDB to use at `MONGO_ENDPOINT` (its `golden` database is wiped):

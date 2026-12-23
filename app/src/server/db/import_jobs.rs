@@ -30,8 +30,9 @@ pub async fn create(
 /// The user's jobs, newest first.
 pub async fn list(db: impl PgExecutor<'_>, user_id: Uuid) -> sqlx::Result<Vec<ImportJob>> {
     sqlx::query!(
-        "SELECT id, user_id, kind, status, total, current, created_at
-         FROM import_jobs WHERE user_id = $1 ORDER BY created_at DESC, id",
+        r#"SELECT id, user_id, kind, status, total, current, created_at,
+                  cardinality(file_paths) > 0 AS "has_files!"
+           FROM import_jobs WHERE user_id = $1 ORDER BY created_at DESC, id"#,
         user_id,
     )
     .fetch_all(db)
@@ -45,6 +46,7 @@ pub async fn list(db: impl PgExecutor<'_>, user_id: Uuid) -> sqlx::Result<Vec<Im
             status: parse(&row.status)?,
             total: row.total,
             current: row.current,
+            has_files: row.has_files,
             created_at: row.created_at,
         })
     })

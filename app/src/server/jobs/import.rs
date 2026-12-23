@@ -1,6 +1,10 @@
 //! Imports listening history from Spotify's export files.
 
-use std::{collections::HashMap, future::Future, time::Duration};
+use std::{
+    collections::HashMap,
+    future::Future,
+    time::{Duration, Instant},
+};
 
 use chrono::{DateTime, Duration as Span, Utc};
 use shared::{
@@ -11,6 +15,7 @@ use uuid::Uuid;
 
 use super::{
     export_files::{self, Listen, Unreadable, Wanted, before_brackets, without_accents},
+    import_mongo,
     uploads::{self, Uploads},
 };
 use crate::{
@@ -21,6 +26,7 @@ use crate::{
             plays::{self, NewPlay},
             users,
         },
+        mongo_import::ImportError,
         spotify::{SpotifyError, ingest},
         state::AppState,
     },
@@ -33,6 +39,8 @@ const ITEMS_BATCH: usize = 200;
 const SAME_PLAY: Span = Span::seconds(60);
 const ATTEMPTS: u32 = 10;
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Long imports show their progress in the log, without filling it.
+const LOG_EVERY: Duration = Duration::from_secs(10);
 
 /// Checks the files and starts importing them. Returns the id of the job.
 pub async fn start(
@@ -63,32 +71,22 @@ pub async fn start(
 /// Continues a failed import where it stopped.
 pub async fn retry(state: &AppState, user_id: Uuid, job_id: Uuid) -> Result<(), ApiError> {
     let job = failed_job(state, user_id, job_id).await?;
-    if job.kind == ImportKind::MongoDb {
-        // Its connection string is not stored: it has to be started again.
-        return Err(ApiError::Malformed);
-    }
-    require_spotify(state, user_id).await?;
     let files = import_jobs::file_paths(&state.db, user_id, job_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    if files.is_empty() {
+        // The connection string of a database is not stored.
+        return Err(ApiError::Malformed);
+    }
+    if job.kind == ImportKind::MongoDb {
+        return import_mongo::retry(state, user_id, &job, &files).await;
+    }
+    require_spotify(state, user_id).await?;
     let Ok(listens) = read_files(state, job.kind, &files).await? else {
         remove(state, user_id, job_id).await?;
         return Err(ApiError::UnreadableImport);
     };
-    let restarted = import_jobs::change_status(
-        &state.db,
-        job_id,
-        ImportStatus::Failure,
-        ImportStatus::Progress,
-    )
-    .await;
-    match restarted {
-        Ok(true) => {}
-        // Someone else retried or removed it in the meantime.
-        Ok(false) => return Err(ApiError::Malformed),
-        Err(error) if is_conflict(&error) => return Err(ApiError::AlreadyImporting),
-        Err(error) => return Err(error.into()),
-    }
+    restart(state, job_id).await?;
     let done = usize::try_from(job.current).unwrap_or_default();
     run_in_background(
         state,
@@ -98,6 +96,24 @@ pub async fn retry(state: &AppState, user_id: Uuid, job_id: Uuid) -> Result<(), 
         import(state.clone(), user_id, job_id, listens, done),
     );
     Ok(())
+}
+
+/// Marks a failed import as running again.
+pub(super) async fn restart(state: &AppState, job_id: Uuid) -> Result<(), ApiError> {
+    let restarted = import_jobs::change_status(
+        &state.db,
+        job_id,
+        ImportStatus::Failure,
+        ImportStatus::Progress,
+    )
+    .await;
+    match restarted {
+        Ok(true) => Ok(()),
+        // Someone else retried or removed it in the meantime.
+        Ok(false) => Err(ApiError::Malformed),
+        Err(error) if is_conflict(&error) => Err(ApiError::AlreadyImporting),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Gives up on a failed import and deletes its files.
@@ -200,6 +216,7 @@ pub(super) fn run_in_background(
     job: impl Future<Output = Result<(), JobError>> + Send + 'static,
 ) {
     let state = state.clone();
+    tracing::info!(%job_id, %kind, "import started");
     let work = tokio::spawn(job);
     tokio::spawn(async move {
         let success = match work.await {
@@ -252,8 +269,10 @@ pub enum JobError {
     Spotify(#[from] SpotifyError),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
-    #[error("{0}")]
-    Mongo(String),
+    #[error("cannot read from MongoDB: {0}")]
+    MongoDb(&'static str),
+    #[error(transparent)]
+    Import(#[from] ImportError),
 }
 
 /// `done` items were handled before.
@@ -269,6 +288,7 @@ async fn import(
         state,
         user_id,
         job_id,
+        last_logged: Instant::now(),
     };
     import.run(&listens, done).await
 }
@@ -279,6 +299,7 @@ struct Import {
     job_id: Uuid,
     /// Tracks by how the files name them. `None` for those Spotify lacks.
     known: HashMap<Wanted, Option<Track>>,
+    last_logged: Instant,
 }
 
 impl Import {
@@ -304,7 +325,11 @@ impl Import {
         Ok(())
     }
 
-    async fn report(&self, handled: usize, total: usize) -> Result<(), JobError> {
+    async fn report(&mut self, handled: usize, total: usize) -> Result<(), JobError> {
+        if self.last_logged.elapsed() >= LOG_EVERY {
+            tracing::info!(job_id = %self.job_id, "importing... ({handled}/{total})");
+            self.last_logged = Instant::now();
+        }
         let number = |count| i32::try_from(count).unwrap_or(i32::MAX);
         import_jobs::set_progress(&self.state.db, self.job_id, number(handled), number(total))
             .await?;

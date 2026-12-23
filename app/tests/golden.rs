@@ -1,5 +1,5 @@
-//! Imports an invented listening history from MongoDB and checks that every
-//! statistic matches what the original TypeScript queries returned for it.
+//! Imports an invented listening history from a MongoDB backup and checks that
+//! every statistic matches what the original TypeScript queries returned for it.
 //! See `golden/README.md`.
 #![cfg(feature = "ssr")]
 
@@ -14,7 +14,7 @@ use app::server::{
     mongo_import,
 };
 use chrono::DateTime;
-use common::TestResult;
+use common::{TestResult, backup::Backup};
 use serde_json::{Map, Value, json};
 use shared::{
     play::{FirstAndLast, HistoryEntry},
@@ -29,10 +29,8 @@ const KINDS: [ItemKind; 3] = [ItemKind::Track, ItemKind::Album, ItemKind::Artist
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn matches_the_original_queries(pool: PgPool) -> TestResult {
-    let source = common::mongo().await?;
-    common::load_dataset(&source).await?;
-    let report = mongo_import::run(&source, &pool, |_| ()).await?;
-    source.drop().await?;
+    let source = Backup::of_dataset()?.open().await?;
+    let report = mongo_import::run(&source.source, &pool, |_| ()).await?;
     assert_eq!(
         (report.new_users, report.new_plays, report.skipped),
         (2, 2101, 0)

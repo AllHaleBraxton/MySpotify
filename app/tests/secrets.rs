@@ -5,11 +5,6 @@
 
 mod common;
 
-use std::{
-    io::Write,
-    sync::{Arc, Mutex, PoisonError},
-};
-
 use app::{
     api::{
         account::{GeneratePublicToken, Me, SpotifyAccount},
@@ -18,45 +13,17 @@ use app::{
     },
     server::{db::users, jobs::poller},
 };
+use bson::{doc, oid::ObjectId};
 use chrono::Utc;
-use common::{TestResult, server::Server, spotify::Answer};
+use common::{TestResult, backup::Backup, log::Log, server::Server, spotify::Answer};
 use leptos::server_fn::ServerFn;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tracing_subscriber::{EnvFilter, fmt::MakeWriter};
-
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        log.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl MakeWriter<'_> for Log {
-    type Writer = Self;
-
-    fn make_writer(&self) -> Self {
-        self.clone()
-    }
-}
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn secrets_stay_on_the_server(pool: PgPool) -> TestResult {
     let server = Server::start(&pool).await?;
-    let log = Log::default();
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::new(server.state.config.log_filter()))
-        .with_writer(log.clone())
-        .with_ansi(false)
-        .init();
+    let log = Log::start(&server.state.config.log_filter());
 
     let ann = server.user("ann").await?;
     let mut answers = String::new();
@@ -90,6 +57,21 @@ async fn secrets_stay_on_the_server(pool: PgPool) -> TestResult {
     ] {
         answers += &ann.get(path).await?.text().await?;
     }
+    // A backup with tokens, and files that are none
+    let user = doc! {
+        "_id": ObjectId::new(), "username": "bob", "spotifyId": "bob",
+        "accessToken": "secret-backup-1", "refreshToken": "secret-backup-2",
+    };
+    let wrong = doc! { "id": ["secret-id"], "name": "secret-name" };
+    let backup = Backup::new()
+        .with("users", vec![user])
+        .with("tracks", vec![wrong])
+        .migrated()
+        .bytes()?;
+    for file in [&backup[..], b"secret-file", &backup[..backup.len() - 9]] {
+        answers += &ann.upload("mongodb", &[file]).await?.text().await?;
+        answers += &format!("{:?}", ann.finished_import().await?);
+    }
     end_access().await?;
     for body in [
         json!({ "error": "invalid_grant" }),
@@ -105,10 +87,14 @@ async fn secrets_stay_on_the_server(pool: PgPool) -> TestResult {
     answers += &format!("{:?}", server.state.config);
     answers += &format!("{:?}", users::tokens(&pool, ann.id).await?);
 
-    let log = log.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let log = String::from_utf8(log)?;
+    let log = log.text();
     // The log works, and shows what happened.
-    for expected in ["path=\"/me\"", "poll failed", "MongoDB cannot be read"] {
+    for expected in [
+        "path=\"/me\"",
+        "poll failed",
+        "MongoDB cannot be read",
+        "MongoDB import finished",
+    ] {
         assert!(
             log.contains(expected),
             "{expected} is not in the log:\n{log}"

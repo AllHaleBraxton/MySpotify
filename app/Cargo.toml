@@ -34,6 +34,8 @@ console_error_panic_hook = { workspace = true, optional = true }
 
 axum = { workspace = true, optional = true }
 axum-extra = { workspace = true, optional = true }
+bson = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
 icu_calendar = { workspace = true, optional = true }
 icu_datetime = { workspace = true, optional = true }
 icu_locale_core = { workspace = true, optional = true }
@@ -95,6 +97,8 @@ ssr = [
     "uuid/v4",
     "dep:axum",
     "dep:axum-extra",
+    "dep:bson",
+    "dep:flate2",
     "dep:icu_calendar",
     "dep:icu_datetime",
     "dep:icu_locale_core",

@@ -11,8 +11,12 @@ impl State {
         spawn_local(async move {
             let answer = imports::imports().await;
             self.check(&answer);
-            if let Ok(imports) = answer {
-                self.imports.set(Some(imports));
+            match answer {
+                Ok(imports) => {
+                    self.imports_error.set(None);
+                    self.imports.set(Some(imports));
+                }
+                Err(error) => self.imports_error.set(Some(error)),
             }
         });
     }

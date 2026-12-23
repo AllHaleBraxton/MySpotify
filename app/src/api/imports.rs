@@ -1,5 +1,6 @@
 //! Imports of listening history. Export files are uploaded with a form to
-//! `/import/privacy` or `/import/full-privacy`.
+//! `/import/privacy` or `/import/full-privacy`, backups of the original
+//! application to `/import/mongodb`.
 
 use leptos::{prelude::*, server_fn::codec::Json};
 use shared::import::ImportJob;
@@ -23,7 +24,8 @@ pub async fn imports() -> Answer<Vec<ImportJob>> {
     .await
 }
 
-/// Continues a failed import. MongoDB imports have to be started again.
+/// Continues a failed import. One from a running MongoDB has to be started
+/// again.
 #[server(input = Json)]
 pub async fn retry_import(job_id: Uuid) -> Answer<()> {
     answer(async |call| {
@@ -50,7 +52,7 @@ pub async fn import_from_mongodb(connection_string: String) -> Answer<Uuid> {
     let connection_string = Secret::new(connection_string);
     answer(async |call| {
         let admin = call.admin().await?;
-        import_mongo::start(&call.state, admin.id, connection_string).await
+        import_mongo::start_from_database(&call.state, admin.id, connection_string).await
     })
     .await
 }

@@ -1,19 +1,25 @@
-//! Imports the database of the original application, as a background job.
+//! Imports the database of the original application, as a background job: from
+//! an uploaded backup, or from a running MongoDB. Only for admins, because it
+//! brings in all users.
 
 use std::time::Duration;
 
-use mongodb::Database;
-use shared::import::ImportKind;
+use shared::import::{ImportJob, ImportKind};
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::import::{JobError, run_in_background};
+use super::{
+    import::{self, JobError, run_in_background},
+    uploads::Uploads,
+};
 use crate::{
     api::ApiError,
     server::{
-        db::import_jobs,
+        db::{import_jobs, users},
         error::mongo_error_kind,
+        mongo_archive::{Archive, ArchiveError},
         mongo_import::{self, ImportError, Progress},
+        mongo_source::Source,
         secret::Secret,
         state::AppState,
     },
@@ -21,18 +27,71 @@ use crate::{
 
 const REPORT_EVERY: Duration = Duration::from_millis(500);
 
-/// Checks the source and starts the import. Only for admins, because it brings
-/// in all users. The connection string is dropped when the import ends.
-pub async fn start(
+/// Checks the backup and starts the import. The backup contains the Spotify
+/// tokens of all users, so it is deleted when the import succeeds.
+pub async fn start_from_backup(
+    state: &AppState,
+    admin_id: Uuid,
+    files: Uploads,
+) -> Result<Uuid, ApiError> {
+    let source = open(state, files.names()).await?;
+    let job_id = import_jobs::create(&state.db, admin_id, ImportKind::MongoDb, 0, files.names())
+        .await?
+        .ok_or(ApiError::AlreadyImporting)?;
+    files.keep();
+    run(state, admin_id, job_id, source);
+    Ok(job_id)
+}
+
+/// Checks the database and starts the import. The connection string is not
+/// stored, and dropped when the import ends.
+pub async fn start_from_database(
     state: &AppState,
     admin_id: Uuid,
     connection_string: Secret,
 ) -> Result<Uuid, ApiError> {
-    let source = mongo_import::connect(connection_string.expose()).await?;
-    mongo_import::check_source(&source).await?;
+    let source = Source::connect(connection_string.expose()).await?;
+    source.check().await?;
     let job_id = import_jobs::create(&state.db, admin_id, ImportKind::MongoDb, 0, &[])
         .await?
         .ok_or(ApiError::AlreadyImporting)?;
+    run(state, admin_id, job_id, source);
+    Ok(job_id)
+}
+
+/// Starts again from the beginning, which skips what is already here.
+pub(super) async fn retry(
+    state: &AppState,
+    user_id: Uuid,
+    job: &ImportJob,
+    files: &[String],
+) -> Result<(), ApiError> {
+    let user = users::get(&state.db, user_id).await?;
+    if !user.is_some_and(|user| user.admin) {
+        return Err(ApiError::NotAdmin);
+    }
+    let source = match open(state, files).await {
+        Err(ImportError::Archive(ArchiveError::Damaged)) => {
+            import::remove(state, user_id, job.id).await?;
+            return Err(ApiError::UnreadableBackup);
+        }
+        source => source?,
+    };
+    import::restart(state, job.id).await?;
+    run(state, user_id, job.id, source);
+    Ok(())
+}
+
+async fn open(state: &AppState, files: &[String]) -> Result<Source, ImportError> {
+    let [file] = files else {
+        return Err(ArchiveError::Damaged.into());
+    };
+    let source = Source::Backup(Archive::open(state.config.import_dir.join(file)).await?);
+    source.check().await?;
+    Ok(source)
+}
+
+fn run(state: &AppState, admin_id: Uuid, job_id: Uuid, source: Source) {
     run_in_background(
         state,
         admin_id,
@@ -40,10 +99,9 @@ pub async fn start(
         ImportKind::MongoDb,
         import(state.clone(), job_id, source),
     );
-    Ok(job_id)
 }
 
-async fn import(state: AppState, job_id: Uuid, source: Database) -> Result<(), JobError> {
+async fn import(state: AppState, job_id: Uuid, source: Source) -> Result<(), JobError> {
     let (progress, updates) = watch::channel(Progress {
         current: 0,
         total: 0,
@@ -58,13 +116,10 @@ async fn import(state: AppState, job_id: Uuid, source: Database) -> Result<(), J
         result
     };
     let (result, reported) = tokio::join!(import, report_progress(&state, job_id, updates));
-    let report = result.map_err(|error| {
-        JobError::Mongo(match error {
-            ImportError::Source(error) => {
-                format!("cannot read from MongoDB: {}", mongo_error_kind(&error))
-            }
-            error => error.to_string(),
-        })
+    let report = result.map_err(|error| match error {
+        // The driver's own message is not logged.
+        ImportError::Database(error) => JobError::MongoDb(mongo_error_kind(&error)),
+        error => error.into(),
     })?;
     tracing::info!(%job_id, ?report, "MongoDB import finished");
     Ok(reported?)

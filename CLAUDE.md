@@ -23,8 +23,9 @@ ported from TypeScript, MongoDB and React to full-stack Rust. All five phases of
    the WASM bundle compiles cleanly and leaks no server secrets.
 2. **No unchecked panics:** Never use `.unwrap()` or `.expect()` in server handlers or WASM UI callbacks. Handle errors via
    `Result` and Leptos `ErrorBoundary` / `Transition`.
-3. **Secrets:** Spotify tokens, JWT signing keys and MongoDB connection strings stay on the server. Never log them or send them
-   to the client. The MongoDB connection string is never stored.
+3. **Secrets:** Spotify tokens, JWT signing keys, MongoDB connection strings and uploaded MongoDB backups stay on the server.
+   Never log them or send them to the client. The connection string is never stored, and a backup is deleted when its
+   import succeeds.
 4. **Keep `MIGRATION.md` current** when a decision or a documented behavior changes.
 
 ### Checks

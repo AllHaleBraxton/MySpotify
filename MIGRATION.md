@@ -23,15 +23,17 @@ Each phase stops for approval before the next one starts.
    Phase 2 is a relational redesign and not a schema translation.
 2. **Existing data: MongoDB is an import option in the app**, next to the two Spotify export
    formats. Design:
-   - Admin only, because it brings in every user of the old instance. The admin enters a MongoDB
-     connection string in Settings.
-   - The connection string can hold a password: it is never stored, logged or sent back to the
-     browser. A retry asks for it again.
+   - Admin only, because it brings in every user of the old instance. The form offers two ways:
+     - **Backup file** (since 1.21.0-beta.1): made with `mongodump --archive`, with or without `--gzip`. The whole
+       file is checked before the import starts, so one that was cut off is refused. It contains the Spotify
+       tokens of all users, so it is deleted when the import succeeds. After a failure it stays in `IMPORT_DIR`
+       for a retry, until it is cleaned up.
+     - **Running database**: the admin enters a connection string. It can hold a password: it is never stored,
+       logged or sent back to the browser. So a failed import cannot be retried and has to be started again.
    - Runs as a background import job with progress. It can be run again: users match on Spotify id,
      catalog rows on their Spotify ids, and plays on user, track and time.
    - The old database is only read. It must already be migrated to 1.20.1.
-   - Uses the `mongodb` crate, in the server build only.
-   - Built in three steps: mapping and writes in Phase 2, the job in Phase 3, the form in Phase 4.
+   - Uses the `mongodb`, `bson` and `flate2` crates, in the server build only.
 3. **REST API: the public and token-authenticated routes stay**, so third-party widgets and apps keep
    working. That is every route below with guard **none**, **guest** or **optional guest** that
    `apps/server/README.md` documents. They become thin `axum` handlers with the same paths,
@@ -84,7 +86,7 @@ does not sync to Google Drive.
 | Schema | `migrations/0001_schema.sql`, `migrations/0002_time_bucket.sql` |
 | Models used by server and browser | `shared/src/`. Spotify tokens are not among them |
 | Queries | `app/src/server/db/`, checked against the schema at compile time |
-| MongoDB import | `app/src/server/mongo_import.rs` |
+| MongoDB import | `app/src/server/mongo_source.rs` (database or backup), `mongo_archive.rs` (the backup file) and `mongo_import.rs` (the mapping) |
 | Tests | `app/tests/` |
 | Query cache | `.sqlx/`, so that builds need no database. Commit it |
 
@@ -188,7 +190,9 @@ Differences from the original on purpose:
 - When Spotify asks for a pause of more than a minute, requests fail at once until it is over, instead of
   waiting. Imports do wait.
 - A failed poll is not repeated ten times. The next round covers the same time again.
-- Files of a MongoDB import do not exist, so it cannot be retried: start it again.
+- An import from a running MongoDB has no files, so it cannot be retried: start it again.
+- The log has the original's messages about each round of polling, but counts new plays instead of stored
+  tracks, albums and artists. Imports write their progress every ten seconds, not for every track.
 - The release check looks at this repository instead of the original. It finds nothing while the repository is
   private. Every release has to raise `version` in `Cargo.toml` to the name of its tag, and update `Cargo.lock`.
 
@@ -225,7 +229,7 @@ Checked on 2026-12-22:
 
 **MongoDB form.** The connection string is a password input outside any `<form>`, so browsers do not offer to
 save it. No signal holds it: it is read when the button is pressed, and the input is emptied before the request
-is sent. Only admins see the form.
+is sent. Only admins see the form. The backup file, the other way, uses the same form as the Spotify exports.
 
 **Compiler limit.** The release build for the browser needs `recursion_limit = "256"`, because the types of
 nested views get very deep. The debug build does not show this error.
@@ -297,15 +301,23 @@ older, update the old containers and start them once.
    imported accounts belongs to that Spotify application. `PUBLIC_URL` replaces `API_ENDPOINT` and
    `CLIENT_ENDPOINT`, and `POSTGRES_PASSWORD` is new.
 4. Run `docker compose up -d --build`, open `PUBLIC_URL` and log in with the account that should be the admin.
-5. Let the new app reach the old database. `mongo` is the name of the old MongoDB container, see `docker ps`:
-   `docker network connect your-spotify-rust_default mongo`
-6. In the app, open Settings, then Account. Under "Import data", choose MongoDB as the import type and enter
+5. Make a backup of the old database. `mongo` is the name of the old MongoDB container, see `docker ps`. If your
+   database has a login, add `--username`, `--password` and `--authenticationDatabase admin`.
+   `docker exec mongo mongodump --db your_spotify --gzip --archive=/tmp/ys_backup.archive`, then
+   `docker cp mongo:/tmp/ys_backup.archive .`
+6. In the app, open Settings, then Account. Under "Import data", choose "MongoDB", then "Backup file", and select
+   the file. It may have up to 1 GB, but a proxy can allow less: Cloudflare allows 100 MB in its free plan. The backup
+   contains Spotify tokens, so keep it private.
+
+   Or connect without a backup. In place of step 5, let the new app reach the old database:
+   `docker network connect your-spotify-rust_default mongo`. Then choose "Running database" and enter
    `mongodb://mongo:27017/your_spotify`, with `user:password@` before the host if your database has a login.
    The connection string is not stored.
 7. When the import shows "Success", compare a few numbers with the old app. All accounts, settings, history
    and public links are there, and the other users just log in as before. Importing again is safe: it only
    adds what is missing.
-8. Disconnect the old database with `docker network disconnect your-spotify-rust_default mongo`, then stop it.
+8. If you connected the old database, disconnect it with
+   `docker network disconnect your-spotify-rust_default mongo`. Then stop it with `docker stop mongo`.
    Delete its data only when you no longer want to go back.
 
 Other programs that used the REST API need the new address: the routes are at `<PUBLIC_URL>/...`, without the
@@ -316,6 +328,8 @@ old server's port.
 - **HTTPS:** put a reverse proxy in front, set `PUBLIC_URL` to the `https://` address, and set
   `HOST_PORT=127.0.0.1:3000` so that only this computer reaches the port directly. Allow large requests in the
   proxy, because the Spotify exports are uploaded through it.
+  Pages ask proxies not to change them (`Cache-Control: no-transform`). If pages never finish loading, turn off
+  whatever rewrites scripts, such as Rocket Loader in Cloudflare.
 - **Update:** get the new sources, then `docker compose up -d --build`. Changes to the database run at the start.
 - **Backup:** `docker compose exec -T db pg_dump -U your_spotify -Fc -f /tmp/backup.dump your_spotify`, then
   `docker compose cp db:/tmp/backup.dump .`. The file contains Spotify tokens, so keep it private.
@@ -477,7 +491,7 @@ Kind: `fn` = Leptos server function; `axum` = plain route; `fn + axum` = both, o
 |---|---|---|---|---|
 | [x] | Listening poller | `spotify/looper.ts` | Every 120 s, each user in turn: recently played since the last run minus 2 h; skips the same track within 30 s | `jobs/poller` |
 | [x] | History import | `tools/importers/` | In-process, one per user; two formats; skips listens under 30 s; duplicates within 60 s; resumable | `jobs/import` |
-| [x] | MongoDB import | new, not in the source | Admin only; copies users, catalog, plays and settings from an old instance; can be run again. Read, mapped and written by `mongo_import` | `mongo_import`, `jobs/import_mongo` |
+| [x] | MongoDB import | new, not in the source | Admin only; copies users, catalog, plays and settings from an old instance; can be run again. From a backup file or a running database | `mongo_source`, `mongo_archive`, `mongo_import`, `jobs/import_mongo` |
 | [x] | Interrupted imports | `fixRunningImportsAtStart` | Marks running imports as failed at boot | `jobs/startup` |
 | dropped | Blacklist consistency | `checkBlacklistConsistency` | Removes empty arrays; not needed with a boolean | dropped in Phase 2 |
 | [x] | Data repair | `tools/database.ts` | With migrations: refetches missing tracks, albums, artists; deletes duplicates within 30 s | `jobs/startup` |
@@ -499,7 +513,7 @@ There are **no incoming webhooks**.
 |---|---|
 | `SPOTIFY_PUBLIC`, `SPOTIFY_SECRET`, `TIMEZONE`, `LOG_LEVEL`, `COOKIE_VALIDITY_MS`, `MAX_IMPORT_CACHE_SIZE`, `PROMETHEUS_USERNAME`, `PROMETHEUS_PASSWORD`, `FRAME_ANCESTORS`, `PORT`, `OFFLINE_DEV_ID` | Same as in the original |
 | `API_ENDPOINT`, `CLIENT_ENDPOINT` | Replaced by `PUBLIC_URL`, because UI and server share an origin. Without a path. The redirect URL in the Spotify dashboard must become `<PUBLIC_URL>/oauth/spotify/callback` |
-| `MONGO_ENDPOINT` | Replaced by `DATABASE_URL`. The MongoDB import takes its connection string from the form |
+| `MONGO_ENDPOINT` | Replaced by `DATABASE_URL`. The MongoDB import takes a backup file or a connection string from the form |
 | `IMPORT_DIR` | New. Folder for uploaded import files, default `./data/imports` |
 | `MONGO_NO_ADMIN_RIGHTS`, `NODE_ENV` | Dropped |
 | `CORS` | Keep, for the REST routes. Default: only `PUBLIC_URL` |

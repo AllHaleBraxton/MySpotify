@@ -5,7 +5,7 @@
 mod common;
 
 use app::server::mongo_import;
-use common::{TestResult, server::Server};
+use common::{TestResult, backup::Backup, server::Server};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -85,10 +85,8 @@ fn differences(at: &str, expected: &Value, actual: &Value, found: &mut Vec<Strin
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn answers_like_the_original(pool: PgPool) -> TestResult {
-    let source = common::mongo().await?;
-    common::load_dataset(&source).await?;
-    mongo_import::run(&source, &pool, |_| ()).await?;
-    source.drop().await?;
+    let source = Backup::of_dataset()?.open().await?;
+    mongo_import::run(&source.source, &pool, |_| ()).await?;
     let server = Server::start(&pool).await?;
 
     let recorded: Vec<Value> = serde_json::from_str(include_str!("golden/rest.json"))?;

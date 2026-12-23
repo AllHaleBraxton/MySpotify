@@ -37,6 +37,8 @@ pub struct State {
     pub interval: RwSignal<IntervalChoice>,
     pub message: RwSignal<Option<Message>>,
     pub imports: RwSignal<Option<Vec<ImportJob>>>,
+    /// Why the list of imports could not be loaded.
+    pub imports_error: RwSignal<Option<ApiError>>,
     pub playlists: RwSignal<Option<Vec<Playlist>>>,
     /// Tracks for which the playlist dialog is open.
     pub playlist_draft: RwSignal<Option<PlaylistDraft>>,
@@ -56,6 +58,7 @@ impl State {
             interval: RwSignal::new(snapshot.interval),
             message: RwSignal::new(None),
             imports: RwSignal::new(None),
+            imports_error: RwSignal::new(None),
             playlists: RwSignal::new(None),
             playlist_draft: RwSignal::new(None),
             drawer_open: RwSignal::new(false),

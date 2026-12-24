@@ -219,6 +219,27 @@ async fn using_the_app_renews_the_session(pool: PgPool) -> TestResult {
 }
 
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn a_blocked_login_shows_how_long_to_wait(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    server.spotify.plan(
+        "GET /v1/me",
+        Answer {
+            status: 429,
+            retry_after: Some("8329"),
+            body: json!({ "error": { "reason": "QUOTA_EXCEEDED" } }),
+        },
+    );
+    let request = server.get("/oauth/spotify/callback?code=x&state=a");
+    let back = request.header(header::COOKIE, "oauth=a").send().await?;
+    let page = header(&back, "location").replace(&server.url, "");
+    assert_eq!(page, "/login?failed=true&wait=139");
+    assert!(cookie(&back, "token").is_err());
+    let page = server.get(&page).send().await?.text().await?;
+    assert!(page.contains("Please try again in 2 h 19 min"));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn guards_every_function(pool: PgPool) -> TestResult {
     let server = Server::start(&pool).await?;
     let ann = server.user("ann").await?;

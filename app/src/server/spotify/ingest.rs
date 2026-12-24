@@ -19,6 +19,19 @@ pub struct Missing {
     pub artists: Vec<Artist>,
 }
 
+/// Those of the tracks that are not stored, each once.
+pub async fn new_tracks(state: &AppState, tracks: &[Track]) -> Result<Vec<Track>, SpotifyError> {
+    let ids: Vec<_> = tracks.iter().map(|track| track.id.clone()).collect();
+    let unknown = catalog::unknown_tracks(&state.db, &ids).await?;
+    let mut new: Vec<Track> = Vec::new();
+    for track in tracks {
+        if unknown.contains(&track.id) && !new.iter().any(|other| other.id == track.id) {
+            new.push(track.clone());
+        }
+    }
+    Ok(new)
+}
+
 /// Albums or artists that Spotify does not return are left out. The repair at
 /// the next start asks for them again.
 pub async fn missing(
@@ -26,14 +39,9 @@ pub async fn missing(
     user_id: Uuid,
     tracks: &[Track],
 ) -> Result<Missing, SpotifyError> {
-    let ids: Vec<_> = tracks.iter().map(|track| track.id.clone()).collect();
-    let unknown = catalog::unknown_tracks(&state.db, &ids).await?;
-    let mut new_tracks: Vec<Track> = Vec::new();
-    for track in tracks {
-        if unknown.contains(&track.id) && !new_tracks.iter().any(|new| new.id == track.id) {
-            tracing::info!(name = track.name, "storing new track");
-            new_tracks.push(track.clone());
-        }
+    let new_tracks = new_tracks(state, tracks).await?;
+    for track in &new_tracks {
+        tracing::info!(name = track.name, "storing new track");
     }
 
     let album_ids: Vec<_> = tracks.iter().map(|track| track.album_id.clone()).collect();

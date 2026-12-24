@@ -92,6 +92,42 @@ async fn polls_new_plays(pool: PgPool) -> TestResult {
     Ok(())
 }
 
+// Spotify remembers only 50 plays, so a pause of hours could lose some.
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn stores_plays_while_artists_cannot_be_fetched(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    let blocked = |seconds| Answer {
+        status: 429,
+        retry_after: Some(seconds),
+        body: json!({ "error": { "reason": "QUOTA_EXCEEDED" } }),
+    };
+    let artists = async || -> TestResult<i64> {
+        let count = sqlx::query_scalar("SELECT count(*) FROM artists");
+        Ok(count.fetch_one(&pool).await?)
+    };
+    server
+        .spotify
+        .plan(RECENT, recently_played(&[("atrack1", Utc::now())]));
+    server.spotify.plan("GET /v1/artists/aartist", blocked("2"));
+    assert_eq!(poller::poll_user(&server.state, ann.id).await?, 1);
+    assert_eq!(played_ids(&pool, ann.id).await?, ["atrack1"]);
+    assert_eq!(artists().await?, 0);
+
+    // Nothing is asked during the pause.
+    let before = server.spotify.routes().len();
+    startup::complete_data(&server.state).await;
+    assert_eq!(server.spotify.routes().len(), before);
+    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+    startup::complete_data(&server.state).await;
+    assert_eq!(artists().await?, 1);
+    // And nothing once all is there.
+    let after = server.spotify.routes().len();
+    startup::complete_data(&server.state).await;
+    assert_eq!(server.spotify.routes().len(), after);
+    Ok(())
+}
+
 // Bug: the original also stored both, until its next start.
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn counts_a_play_once_that_spotify_reports_twice(pool: PgPool) -> TestResult {

@@ -92,6 +92,37 @@ async fn does_not_wait_for_hours(pool: PgPool) -> TestResult {
     Ok(())
 }
 
+#[sqlx::test(migrator = "app::server::db::MIGRATOR")]
+async fn a_used_up_quota_stops_only_requests_of_its_kind(pool: PgPool) -> TestResult {
+    let server = Server::start(&pool).await?;
+    let ann = server.user("ann").await?;
+    // Even a short pause is no reason to try again.
+    server.spotify.plan(
+        "GET /v1/search",
+        Answer {
+            status: 429,
+            retry_after: Some("30"),
+            body: json!({ "error": { "status": 429, "reason": "QUOTA_EXCEEDED" } }),
+        },
+    );
+    let client = server.state.spotify.as_user(&pool, ann.id);
+    let start = Instant::now();
+    let error = client
+        .search("Song", "Artist")
+        .await
+        .err()
+        .ok_or("no error")?;
+    assert_eq!(
+        error.to_string(),
+        "Spotify allows no requests of the kind \"search\" for 30 s"
+    );
+    assert!(client.track("xtrack1").await?.is_some());
+    assert!(client.profile().await.is_ok());
+    assert!(start.elapsed().as_secs() < 10);
+    assert_eq!(server.spotify.requests("GET /v1/search").len(), 1);
+    Ok(())
+}
+
 // Bug: the original kept the old refresh token, which can stop working.
 #[sqlx::test(migrator = "app::server::db::MIGRATOR")]
 async fn stores_a_new_refresh_token(pool: PgPool) -> TestResult {

@@ -25,7 +25,7 @@ use models::{
     AlbumObject, ArtistObject, Created, Page, PlayedTrack, PlaylistObject, Profile, SearchResult,
     TrackObject,
 };
-use queue::{Priority, Queue};
+use queue::{Kind, Priority, Queue};
 
 const SCOPES: &str = "user-read-private user-read-email user-read-recently-played \
                       user-modify-playback-state playlist-modify-private playlist-modify-public";
@@ -40,8 +40,8 @@ const MAX_SEARCH_CHARS: usize = 100;
 pub enum SpotifyError {
     #[error("the user must log in to Spotify again")]
     LoginRequired,
-    #[error("Spotify asked for a pause of {} s", wait.as_secs())]
-    RateLimited { wait: Duration },
+    #[error("Spotify allows no requests of the kind \"{kind}\" for {} s", wait.as_secs())]
+    RateLimited { kind: Kind, wait: Duration },
     #[error("Spotify answered with status {status}: {message}")]
     Refused {
         status: StatusCode,
@@ -176,7 +176,7 @@ impl Spotify {
             .post(format!("{}/api/token", self.0.addresses.accounts))
             .basic_auth(&self.0.client_id, Some(self.0.client_secret.expose()))
             .form(form);
-        let answer: Answer = read(self.send(Priority::High, request).await?).await?;
+        let answer: Answer = read(self.send(Priority::High, "login", request).await?).await?;
         Ok(NewTokens {
             access: Secret::new(answer.access_token),
             refresh: answer.refresh_token.map(Secret::new),
@@ -191,7 +191,7 @@ impl Spotify {
             .http
             .get(format!("{}/me", self.0.addresses.api))
             .bearer_auth(access.expose());
-        read(self.send(Priority::High, request).await?).await
+        read(self.send(Priority::High, "profile", request).await?).await
     }
 
     /// Requests with the stored tokens of a user.
@@ -206,9 +206,10 @@ impl Spotify {
     async fn send(
         &self,
         priority: Priority,
+        kind: Kind,
         request: RequestBuilder,
     ) -> Result<Response, SpotifyError> {
-        let response = self.0.queue.send(priority, request).await?;
+        let response = self.0.queue.send(priority, kind, request).await?;
         if response.status().is_success() {
             return Ok(response);
         }
@@ -287,6 +288,27 @@ fn refusal(body: &Value) -> String {
     message.chars().take(200).collect()
 }
 
+fn kind(path: &str) -> Kind {
+    let is = |start| path.starts_with(start);
+    if is("/me/player/recently-played") {
+        "recently played"
+    } else if is("/me/player") {
+        "player"
+    } else if is("/me/playlists") || is("/playlists") {
+        "playlists"
+    } else if is("/search") {
+        "search"
+    } else if is("/tracks") {
+        "tracks"
+    } else if is("/albums") {
+        "albums"
+    } else if is("/artists") {
+        "artists"
+    } else {
+        "other"
+    }
+}
+
 /// Ids become part of addresses, and some come from uploaded files.
 pub fn check_id(id: &str) -> Result<&str, SpotifyError> {
     if (1..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
@@ -333,10 +355,11 @@ impl UserClient {
                 "next page on another server",
             ));
         };
+        let kind = kind(url.trim_start_matches(api.as_str()));
         let access = self.access_token().await?;
         let request = self.spotify.0.http.request(method, url);
         let request = prepare(request.bearer_auth(access.expose()));
-        self.spotify.send(Priority::Normal, request).await
+        self.spotify.send(Priority::Normal, kind, request).await
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, SpotifyError> {

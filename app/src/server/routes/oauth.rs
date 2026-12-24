@@ -17,6 +17,7 @@ use crate::{
         auth::{cookie, expired_cookie, new_session},
         db::{instance, users},
         secret::Secret,
+        spotify::SpotifyError,
         state::AppState,
     },
 };
@@ -44,6 +45,20 @@ async fn leave_for_spotify(
     Ok((cookies, Redirect::to(url.as_str())).into_response())
 }
 
+#[derive(Debug, thiserror::Error)]
+enum LoginError {
+    #[error(transparent)]
+    Spotify(#[from] SpotifyError),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+    #[error(transparent)]
+    Session(#[from] ApiError),
+    #[error("it was not completed at Spotify")]
+    Incomplete,
+    #[error("it came back to another browser than it started in, or twice")]
+    StartedElsewhere,
+}
+
 /// Always ends in the app. If the login failed, it shows the login page again.
 async fn return_from_spotify(
     State(state): State<AppState>,
@@ -54,25 +69,33 @@ async fn return_from_spotify(
         (Some(code), Some(given)) if started_here(&cookies, given) => {
             login(&state, &Secret::new(code)).await
         }
-        (Some(_), Some(_)) => {
-            tracing::warn!("a login came back to another browser than it started in, or twice");
-            Err(ApiError::Malformed)
-        }
+        (Some(_), Some(_)) => Err(LoginError::StartedElsewhere),
         // For example because the user pressed "Cancel"
-        _ => {
-            tracing::info!("a login was not completed at Spotify");
-            Err(ApiError::Malformed)
-        }
+        _ => Err(LoginError::Incomplete),
     };
 
     let cookies = cookies.add(expired_cookie(STATE_COOKIE));
     let (cookies, path) = match login {
-        Ok(Some(session)) => (cookies.add(session), "/"),
-        Ok(None) => (cookies, "/registrations-disabled"),
-        Err(_) => (cookies, "/login?failed=true"),
+        Ok(Some(session)) => (cookies.add(session), "/".to_owned()),
+        Ok(None) => (cookies, "/registrations-disabled".to_owned()),
+        Err(error) => {
+            let path = failure_page(&error);
+            tracing::warn!(%error, "a login failed");
+            (cookies, path)
+        }
     };
     let target = format!("{}{path}", state.config.public_url);
     (cookies, Redirect::to(&target)).into_response()
+}
+
+/// The login page, which tells what happened.
+fn failure_page(error: &LoginError) -> String {
+    match error {
+        LoginError::Spotify(SpotifyError::RateLimited { wait, .. }) => {
+            format!("/login?failed=true&wait={}", wait.as_secs().div_ceil(60))
+        }
+        _ => "/login?failed=true".to_owned(),
+    }
 }
 
 fn started_here(cookies: &CookieJar, given_state: &str) -> bool {
@@ -86,7 +109,7 @@ fn started_here(cookies: &CookieJar, given_state: &str) -> bool {
 }
 
 /// `None` when the user is new and registrations are off.
-async fn login(state: &AppState, code: &Secret) -> Result<Option<Cookie<'static>>, ApiError> {
+async fn login(state: &AppState, code: &Secret) -> Result<Option<Cookie<'static>>, LoginError> {
     let tokens = state.spotify.exchange_code(code).await?;
     let profile = state.spotify.profile(&tokens.access).await?;
     let user_id = match users::id_by_spotify_id(&state.db, &profile.id).await? {
@@ -105,5 +128,5 @@ async fn login(state: &AppState, code: &Secret) -> Result<Option<Cookie<'static>
         tokens.expires_at,
     )
     .await?;
-    new_session(state, user_id).await.map(Some)
+    Ok(Some(new_session(state, user_id).await?))
 }

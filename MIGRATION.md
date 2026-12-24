@@ -205,8 +205,13 @@ Differences from the original on purpose:
   original sent all of these to anyone with a public link.
 - `/spotify/top/*` leaves out `trackIds`, which the original only used to compute `differents`. Artist stats
   leave out the `artist` field of `bestPeriod`, which held parts of a date.
-- When Spotify asks for a pause of more than a minute, requests fail at once until it is over, instead of
-  waiting. Imports do wait.
+- When Spotify asks for a pause of more than a minute, requests of the same kind fail at once until it is over,
+  instead of waiting. Imports do wait. Other kinds, such as logins during an import, go on: Spotify counts
+  groups of requests separately, but does not publish which. The login page shows how long to wait.
+- If albums or artists cannot be fetched because of such a pause, new plays are stored without them. They are
+  fetched after the pause.
+- Spotify is asked for new plays every 5 minutes instead of 2, which uses less of its quota. It remembers the
+  last 50 plays, so none are missed.
 - A failed poll is not repeated ten times. The next round covers the same time again.
 - An import from a running MongoDB has no files, so it cannot be retried: start it again.
 - Pages start with "This month". The original started with "Today".

@@ -1,4 +1,4 @@
-//! Asks Spotify every two minutes what each user has listened to.
+//! Asks Spotify every five minutes what each user has listened to.
 
 use std::time::Duration;
 
@@ -6,16 +6,21 @@ use chrono::{Duration as Span, Utc};
 use shared::catalog::Track;
 use uuid::Uuid;
 
+use super::startup;
 use crate::server::{
     db::{
         plays::{self, NewPlay, Poll},
         users,
     },
-    spotify::{SpotifyError, ingest},
+    spotify::{
+        SpotifyError,
+        ingest::{self, Missing},
+    },
     state::AppState,
 };
 
-const EVERY: Duration = Duration::from_secs(120);
+/// Spotify remembers the last 50 plays, far more than fit into this time.
+const EVERY: Duration = Duration::from_secs(300);
 /// Spotify can report plays late, so each poll looks back a little further.
 const OVERLAP: Span = Span::hours(2);
 /// Spotify can report one play twice with slightly different times.
@@ -24,6 +29,7 @@ const SAME_PLAY: Span = Span::seconds(30);
 pub async fn run(state: AppState) {
     loop {
         poll_everyone(&state).await;
+        startup::complete_data(&state).await;
         tokio::time::sleep(EVERY).await;
     }
 }
@@ -97,7 +103,18 @@ pub async fn poll_user(state: &AppState, user_id: Uuid) -> Result<u64, SpotifyEr
         }
     }
 
-    let missing = ingest::missing(state, user_id, &tracks).await?;
+    let missing = match ingest::missing(state, user_id, &tracks).await {
+        // Spotify remembers only 50 plays, so they cannot wait for hours.
+        Err(error @ SpotifyError::RateLimited { wait, .. }) => {
+            tracing::warn!(%error, "storing plays without new albums and artists for now");
+            state.fetch_again_after(Some(wait));
+            Missing {
+                tracks: ingest::new_tracks(state, &tracks).await?,
+                ..Missing::default()
+            }
+        }
+        missing => missing?,
+    };
     let poll = Poll {
         tracks: missing.tracks,
         albums: missing.albums,

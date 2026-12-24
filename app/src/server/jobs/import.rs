@@ -438,8 +438,8 @@ where
     let mut attempt = 1;
     loop {
         match request().await {
-            Err(SpotifyError::RateLimited { wait }) => {
-                tracing::warn!(seconds = wait.as_secs(), "import waits for Spotify");
+            Err(SpotifyError::RateLimited { kind, wait }) => {
+                tracing::warn!(kind, seconds = wait.as_secs(), "import waits for Spotify");
                 tokio::time::sleep(wait).await;
             }
             Err(error) if error.is_temporary() && attempt < ATTEMPTS => {
@@ -477,6 +477,7 @@ mod tests {
             let answer = match calls.get() {
                 1 => Err(refused(StatusCode::BAD_GATEWAY)),
                 2 => Err(SpotifyError::RateLimited {
+                    kind: "search",
                     wait: Duration::from_secs(3600),
                 }),
                 call => Ok(call),

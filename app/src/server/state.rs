@@ -1,8 +1,16 @@
 //! What every request and background job shares.
 
-use std::{ops::Deref, sync::Arc};
+use std::{
+    ops::Deref,
+    sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    },
+    time::Duration,
+};
 
 use axum::extract::FromRef;
+use chrono::Utc;
 use leptos::config::LeptosOptions;
 use sqlx::PgPool;
 
@@ -28,6 +36,9 @@ pub struct Inner {
     pub spotify: Spotify,
     pub github: Github,
     pub metrics: Metrics,
+    /// When to fetch what a pause of Spotify held up, in Unix time. 0 when
+    /// nothing is missing.
+    fetch_again_at: AtomicI64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -55,10 +66,26 @@ impl AppState {
             spotify: Spotify::new(&config, spotify)?,
             github: Github::default(),
             metrics: Metrics::new()?,
+            fetch_again_at: AtomicI64::new(0),
             config,
             leptos,
             db,
         })))
+    }
+
+    /// Some albums or artists could not be fetched before the end of a pause.
+    /// `None` when all are stored.
+    pub fn fetch_again_after(&self, pause: Option<Duration>) {
+        let at = pause.map_or(0, |pause| {
+            let seconds = i64::try_from(pause.as_secs()).unwrap_or(i64::MAX);
+            Utc::now().timestamp().saturating_add(seconds)
+        });
+        self.fetch_again_at.store(at, Ordering::Relaxed);
+    }
+
+    pub fn must_fetch_again(&self) -> bool {
+        let at = self.fetch_again_at.load(Ordering::Relaxed);
+        at != 0 && at <= Utc::now().timestamp()
     }
 }
 

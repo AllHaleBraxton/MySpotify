@@ -15,12 +15,28 @@ use crate::{
 /// Leaves the application, so it is not a page of it.
 const SPOTIFY_LOGIN: &str = "/oauth/spotify";
 
+/// `wait` is in minutes, when Spotify allows no requests for now.
+fn failure_message(wait: Option<u32>) -> String {
+    let Some(minutes) = wait else {
+        return "The login was not completed. Please try again.".to_owned();
+    };
+    let time = match (minutes / 60, minutes % 60) {
+        (0, 1) => "1 minute".to_owned(),
+        (0, minutes) => format!("{minutes} minutes"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    };
+    format!("Spotify allows this app no more logins for now. Please try again in {time}.")
+}
+
 #[component]
 pub fn Login() -> impl IntoView {
     let state = state();
     let remember = RwSignal::new(false);
     // The server adds this when somebody comes back from Spotify without a login.
-    let failed = use_query_map().with_untracked(|query| query.get("failed").is_some());
+    let (failed, wait) = use_query_map().with_untracked(|query| {
+        let wait = query.get("wait").and_then(|minutes| minutes.parse().ok());
+        (query.get("failed").is_some(), wait)
+    });
     Effect::new(move |_| {
         if state.user.read_untracked().is_none() && storage::remembers_login() {
             remember.set(true);
@@ -47,7 +63,7 @@ pub fn Login() -> impl IntoView {
                 .then(|| {
                     view! {
                         <p class="text text-normal account-failed" role="alert">
-                            "The login was not completed. Please try again."
+                            {failure_message(wait)}
                         </p>
                     }
                 })}
